@@ -75,10 +75,10 @@ export const MESSAGE_KIND_LABELS: Record<string, string> = {
  * SMS consent language. Bump the version whenever the text changes: the exact text and version a
  * contractor agreed to are stored with every consent record.
  */
-export const CONSENT_VERSION = '2026-12-02.v2';
+export const CONSENT_VERSION = '2026-12-02.v3';
 /** Plain-language consent. Every required disclosure is kept: who sends, on whose behalf, what, to which number, frequency, rates, STOP, HELP, not a condition. */
 export const consentText = (orgName: string, phone?: string) =>
-  `Yes, text me. I agree to get text messages from TaskBuzz for ${orgName} about job offers, jobs I accept, schedule changes and reminders` +
+  `Yes, text me. I agree to get text messages from TaskBuzz for ${orgName} about job offers, jobs I accept, schedule changes, cancellations, reminders and replies from ${orgName}` +
   `${phone ? `, sent to ${phone}` : ', sent to the mobile number I gave'}. How many texts depends on how much work comes up. ` +
   `My phone plan may charge for texts (message and data rates may apply). I can reply STOP at any time to stop the texts, or HELP for help. ` +
   `Saying yes is optional — I do not have to agree to texts to work with ${orgName}.`;
@@ -140,7 +140,7 @@ export function formatMoney(cents: number | null | undefined): string {
 export function formatComp(type: string, cents: number | null | undefined): string {
   if (type === 'fixed' && cents != null) return formatMoney(cents);
   if (type === 'hourly' && cents != null) return `${formatMoney(cents)}/hr`;
-  if (type === 'quote') return 'Send a quote';
+  if (type === 'quote') return 'Quote requested';
   return 'To be discussed';
 }
 export function formatDuration(mins: number | null | undefined): string {
@@ -166,3 +166,22 @@ export function contrastRatio(a: string, b: string): number {
 }
 /** Text colour that is readable on top of the given accent colour. */
 export const readableOn = (hex: string) => (contrastRatio(hex, '#18181B') >= contrastRatio(hex, '#FFFFFF') ? '#18181B' : '#FFFFFF');
+
+/** US display format for an E.164 number. Shared so the consent wording shown and the wording stored are identical. */
+export function formatUsPhone(e164: string | null | undefined): string {
+  if (!e164) return '';
+  const m = /^\+?1?(\d{3})(\d{3})(\d{4})$/.exec(e164.replace(/[^\d+]/g, ''));
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
+}
+/** True when the first bytes of a file match the type it claims to be. */
+export function sniffMatches(type: string, b: Uint8Array): boolean {
+  const at = (o: number, ...v: number[]) => v.every((x, i) => b[o + i] === x);
+  switch (type) {
+    case 'image/png': return at(0, 0x89, 0x50, 0x4e, 0x47);
+    case 'image/jpeg': return at(0, 0xff, 0xd8, 0xff);
+    case 'image/webp': return at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50);
+    case 'application/pdf': return at(0, 0x25, 0x50, 0x44, 0x46);
+    case 'image/heic': return at(4, 0x66, 0x74, 0x79, 0x70);
+    default: return false;
+  }
+}

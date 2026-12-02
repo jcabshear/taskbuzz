@@ -86,7 +86,7 @@ export async function addContractor(a: Account, opts: { consent?: boolean; categ
   const res = await a.client.post('/api/contractors', { first_name: first, last_name: 'Tractor', phone: p, category_ids: opts.categoryIds ?? [], service_areas: opts.areas ?? '', availability: opts.availability ?? 'available' });
   if (res.status !== 201) throw new Error(`contractor failed: ${JSON.stringify(res.data)}`);
   if (opts.consent !== false && p) {
-    const c = await a.client.post(`/api/contractors/${res.data.id}/consent`, { status: 'granted', attestation: 'Signed paper consent form on file (test fixture)' });
+    const c = await a.client.post(`/api/contractors/${res.data.id}/consent`, { status: 'granted', attestation: 'Signed paper consent form on file (test fixture)', consent_date: new Date().toISOString().slice(0, 10) });
     if (c.status !== 200) throw new Error(`consent failed: ${JSON.stringify(c.data)}`);
   }
   return { id: res.data.id, phone: p ?? '', first };

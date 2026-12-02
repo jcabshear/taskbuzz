@@ -111,7 +111,9 @@ describe('incoming SMS, STOP and HELP', () => {
     expect((await one('SELECT sms_consent FROM contractors WHERE id = ?', c.id)).sms_consent).toBe('revoked');
     expect((await one('SELECT source, status FROM sms_consents WHERE contractor_id = ? ORDER BY created_at DESC, rowid DESC', c.id))).toEqual({ source: 'sms_stop', status: 'revoked' });
     expect((await a.client.get(`/api/contractors/${c.id}`)).data.status).toBe('opted_out');
-    expect((await a.client.get(`/api/messages?contractor=${c.id}&kind=opt_out`)).data.total).toBe(1);
+    expect((await a.client.get(`/api/messages?contractor=${c.id}&kind=opt_out&direction=inbound`)).data.total).toBe(1);
+    // the automatic reply is on record too
+    expect((await a.client.get(`/api/messages?contractor=${c.id}&kind=opt_out&direction=outbound`)).data.total).toBe(1);
 
     const jobId = await createJob(a);
     const prev = (await a.client.post(`/api/jobs/${jobId}/preview`, { spec: { type: 'all' } })).data;
@@ -119,7 +121,7 @@ describe('incoming SMS, STOP and HELP', () => {
     expect(prev.excluded[0].reason).toBe('opted_out');
     expect((await a.client.post(`/api/messages/thread/${c.id}`, { body: 'Are you free?' })).status).toBe(409);
     // staff cannot override a STOP
-    const override = await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted', attestation: 'They told me on the phone it is fine' });
+    const override = await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted', attestation: 'They told me on the phone it is fine', consent_date: new Date().toISOString().slice(0, 10) });
     expect(override.status).toBe(409);
     expect(override.data.error.code).toBe('opted_out');
   });
@@ -147,7 +149,7 @@ describe('incoming SMS, STOP and HELP', () => {
     expect((await one('SELECT sms_consent FROM contractors WHERE id = ?', cb.id)).sms_consent).toBe('revoked');
     expect((await one('SELECT sms_consent FROM contractors WHERE id = ?', bystander.id)).sms_consent).toBe('granted');
     // each organization sees only its own contractor's opt-out
-    expect((await b.client.get('/api/messages?kind=opt_out')).data.items.map((m: any) => m.contractor_id)).toEqual([cb.id]);
+    expect((await b.client.get('/api/messages?kind=opt_out&direction=inbound')).data.items.map((m: any) => m.contractor_id)).toEqual([cb.id]);
   });
 
   it('an organization with a dedicated sender is not affected by a STOP sent to the shared one', async () => {
@@ -176,7 +178,7 @@ describe('incoming SMS, STOP and HELP', () => {
     const { a, c } = await sentMessage();
     const res = await inbound(c.phone, 'HELP');
     expect(await res.text()).toContain('<Response></Response>');     // Twilio Advanced Opt-Out answers by default
-    expect((await a.client.get(`/api/messages?contractor=${c.id}&kind=help`)).data.total).toBe(1);
+    expect((await a.client.get(`/api/messages?contractor=${c.id}&kind=help&direction=inbound`)).data.total).toBe(1);
     expect((await one('SELECT sms_consent FROM contractors WHERE id = ?', c.id)).sms_consent).toBe('granted');
     const { handleInbound } = await import('../src/worker/services/inbound');
     const own = await handleInbound({ ...env, TWILIO_HANDLES_OPT_OUT: 'false' }, null, { from: c.phone, to: '+19705550000', body: 'help', sid: `SM${uniq('')}` });

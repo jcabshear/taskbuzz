@@ -1,6 +1,6 @@
 import { formatComp, STOP_FOOTER } from '../../shared/constants';
 import type { Env, OrgRow } from '../env';
-import { afterQuietHours, bad, conflict, csvList, deriveToken, formatWhen, newId, notFound, orgSettings, period, senderKey, sha256Hex } from '../lib/util';
+import { afterQuietHours, bad, conflict, csvList, deriveToken, formatPhone, formatWhen, newId, notFound, orgSettings, period, senderKey, sha256Hex } from '../lib/util';
 import { activityStmt } from './activity';
 import { costPerSegmentMicros, enqueue, estimateSegments, LINK_PLACEHOLDER, queueStmt, usageStmt, withCompliance } from './outbox';
 import { scheduleTaskStmt } from './tasks';
@@ -91,7 +91,7 @@ const fill = (tpl: string, vars: Record<string, string>) =>
 export const DEFAULT_JOB_TEMPLATE = `TaskBuzz: New job from {org}.\n{title}\n{when}\n{where}\nPay: {pay}\nDetails & respond: {link}\n${STOP_FOOTER}`;
 export const TEMPLATE_KINDS: Record<string, { label: string; default: string; vars: string[] }> = {
   job_notification: { label: 'New job notification', default: DEFAULT_JOB_TEMPLATE, vars: ['org', 'title', 'when', 'where', 'pay', 'link'] },
-  assignment_confirmation: { label: 'Assignment confirmation', default: `TaskBuzz: You're confirmed for {title} with {org}. {when}. Address & details: {link}`, vars: ['org', 'title', 'when', 'link'] },
+  assignment_confirmation: { label: 'Assignment confirmation', default: `TaskBuzz: You're confirmed for {title} with {org}. {when}. Details: {link}{call}`, vars: ['org', 'title', 'when', 'link', 'call'] },
   reminder: { label: 'Upcoming job reminder', default: `TaskBuzz: Reminder from {org}: {title}, {when}. Details: {link}`, vars: ['org', 'title', 'when', 'link'] },
 };
 
@@ -100,6 +100,7 @@ function jobVars(org: OrgRow, job: JobRow): Record<string, string> {
     org: org.name, title: job.title, when: formatWhen(job, true),
     where: [job.city, job.region].filter(Boolean).join(', '),   // never the street address
     pay: formatComp(job.comp_type, job.comp_amount_cents),
+    call: org.contact_phone ? ` Questions? Call ${formatPhone(org.contact_phone)}.` : '',
   };
 }
 

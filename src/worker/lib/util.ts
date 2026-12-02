@@ -1,4 +1,4 @@
-import { DEFAULT_ORG_SETTINGS, type OrgSettings } from '../../shared/constants';
+import { DEFAULT_ORG_SETTINGS, formatUsPhone, sniffMatches, type OrgSettings } from '../../shared/constants';
 import type { Env, OrgRow } from '../env';
 
 // ── ids & tokens ──
@@ -65,11 +65,7 @@ export function normalizePhone(input: string | null | undefined): string | null 
   if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(digits)) return null;
   return `+1${digits}`;
 }
-export function formatPhone(e164: string | null | undefined): string {
-  if (!e164) return '';
-  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
-  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
-}
+export const formatPhone = formatUsPhone;
 export const maskPhone = (e164: string | null | undefined) => (e164 ? `•••-•••-${e164.slice(-4)}` : '');
 
 // ── time zones ──
@@ -181,4 +177,11 @@ export async function recordError(env: Env, source: string, err: unknown, contex
 export function files(env: Env): R2Bucket {
   if (!env.FILES) throw new HttpError(503, 'files_unavailable', 'File storage is not enabled in this environment yet.');
   return env.FILES;
+}
+
+/** Reads an upload and rejects it when its contents do not match its declared type (e.g. HTML labelled as a PDF). */
+export async function checkedBytes(file: File): Promise<ArrayBuffer> {
+  const buf = await file.arrayBuffer();
+  if (!sniffMatches(file.type, new Uint8Array(buf.slice(0, 16)))) throw new HttpError(400, 'bad_file', 'That file does not look like the type it claims to be. Upload a real image or PDF.');
+  return buf;
 }

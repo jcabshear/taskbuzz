@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { contrastRatio } from '../../shared/constants';
 import type { AppEnv } from '../env';
 import { audit, rateLimit, requireCap, requireOrg } from '../lib/auth';
-import { bad, conflict, forbidden, isValidTimeZone, newId, normalizePhone, notFound, orgSettings, period, randomToken, sha256Hex, files } from '../lib/util';
+import { bad, conflict, forbidden, isValidTimeZone, newId, normalizePhone, notFound, orgSettings, period, randomToken, sha256Hex, files, checkedBytes } from '../lib/util';
 import { CONSENT_VERSION } from '../../shared/constants';
 import { body, email, optStr, reqStr, time, toCsv } from '../lib/validate';
 import { TEMPLATE_KINDS } from '../services/dispatch';
@@ -72,7 +72,7 @@ org.post('/logo', requireCap('org.manage'), async (c) => {
   if (file.size > 512 * 1024) throw bad('Logos must be smaller than 512 KB.');
   const o = c.get('org');
   const key = `${randomToken(18)}.${ext}`;
-  await files(c.env).put(`logos/${key}`, await file.arrayBuffer(), { httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' } });
+  await files(c.env).put(`logos/${key}`, await checkedBytes(file), { httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' } });
   await c.env.DB.prepare('UPDATE organizations SET logo_key = ?, updated_at = ? WHERE id = ?').bind(key, Date.now(), o.id).run();
   if (o.logo_key) c.executionCtx.waitUntil(files(c.env).delete(`logos/${o.logo_key}`));
   return c.json({ logo_url: `/files/logo/${key}` });
@@ -183,7 +183,11 @@ org.put('/sms-templates/:kind', requireCap('org.manage'), async (c) => {
     return c.json({ ok: true, body: TEMPLATE_KINDS[kind]!.default });
   }
   if (!b.body.includes(LINK_PLACEHOLDER)) throw bad('The template must include {link} so contractors can respond.');
-  if (/https?:\/\/|bit\.ly|tinyurl/i.test(b.body.replace(LINK_PLACEHOLDER, ''))) throw bad('Templates cannot contain other links.');
+  if (/https?:\/\/|www\.|bit\.ly|tinyurl/i.test(b.body.replace(LINK_PLACEHOLDER, ''))) throw bad('Templates cannot contain other links.');
+  // Every text must say which business it is from, whatever else is edited.
+  if (!b.body.includes('{org}')) throw bad('The template must include {org} so contractors can see which business the text is from.');
+  const unknown = [...b.body.matchAll(/\{+\s*(\w+)\s*\}+/g)].filter((m) => m[0] !== `{${m[1]}}` || !TEMPLATE_KINDS[kind]!.vars.includes(m[1]!)).map((m) => m[0]);
+  if (unknown.length) throw bad(`Unknown placeholder ${unknown[0]}. Use only: ${TEMPLATE_KINDS[kind]!.vars.map((v) => `{${v}}`).join(' ')}`);
   const final = withCompliance(b.body, { stopFooter: kind === 'job_notification' });
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM sms_templates WHERE org_id = ? AND kind = ?').bind(o.id, kind),
@@ -227,11 +231,11 @@ org.get('/compliance', async (c) => {
 org.get('/consent-report.csv', requireCap('org.manage'), async (c) => {
   const o = c.get('org');
   const rows = await c.env.DB.prepare(
-    `SELECT COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, s.phone, s.status, s.source, s.language_version, s.consent_text, s.ip, s.created_at, (SELECT email FROM users WHERE id = s.recorded_by) AS recorded_by
+    `SELECT COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, s.phone, s.status, s.source, s.language_version, s.consent_text, s.ip, s.user_agent, s.created_at, (SELECT email FROM users WHERE id = s.recorded_by) AS recorded_by
      FROM sms_consents s JOIN contractors c ON c.id = s.contractor_id WHERE s.org_id = ? ORDER BY c.id, s.created_at`).bind(o.id).all<Record<string, string | number | null>>();
   await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'consent_report.exported' });
-  const csv = toCsv([['Contractor', 'Phone', 'Event', 'Source', 'Consent wording version', 'Wording shown / staff attestation', 'IP address', 'Recorded by', 'When (UTC)'],
-    ...rows.results.map((r) => [r.name, r.phone, r.status, r.source, r.language_version, r.consent_text, r.ip, r.recorded_by, new Date(r.created_at as number).toISOString()])]);
+  const csv = toCsv([['Contractor', 'Phone', 'Event', 'Source', 'Consent wording version', 'Wording shown / staff attestation', 'IP address', 'Browser', 'Recorded by', 'When (UTC)'],
+    ...rows.results.map((r) => [r.name, r.phone, r.status, r.source, r.language_version, r.consent_text, r.ip, r.user_agent, r.recorded_by, new Date(r.created_at as number).toISOString()])]);
   return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sms-consent-report-${new Date().toISOString().slice(0, 10)}.csv"`, 'cache-control': 'no-store' } });
 });
 
@@ -240,6 +244,7 @@ org.get('/export', requireCap('org.manage'), async (c) => {
   const o = c.get('org');
   await rateLimit(c.env, `export:${o.id}`, 10, 3600);
   const q = (sql: string) => c.env.DB.prepare(sql).bind(o.id).all();
+  const smsTemplates = await c.env.DB.prepare('SELECT kind, body FROM sms_templates WHERE org_id = ?').bind(o.id).all();
   const team = await c.env.DB.prepare('SELECT u.name, u.email, m.role, m.created_at FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ?').bind(o.id).all();
   const [contractors, categories, cc, jobs, recipients, assignments, messages, consents, templates] = await Promise.all([
     q('SELECT id, first_name, last_name, company, phone, email, specialties, service_areas, availability, preferred_contact, notes, insurance_status, insurance_expires_on, license_info, onboarding_status, sms_consent, is_active, archived_at, created_at FROM contractors WHERE org_id = ?'),
@@ -249,11 +254,11 @@ org.get('/export', requireCap('org.manage'), async (c) => {
     q('SELECT id, job_id, contractor_id, response_status, responded_at, quote_amount_cents, quote_note, created_at FROM job_recipients WHERE org_id = ?'),
     q('SELECT id, job_id, contractor_id, status, source, created_at, canceled_at FROM job_assignments WHERE org_id = ?'),
     q('SELECT id, contractor_id, job_id, direction, kind, body, status, created_at, sent_at, delivered_at FROM messages WHERE org_id = ?'),
-    q('SELECT contractor_id, phone, status, source, language_version, created_at FROM sms_consents WHERE org_id = ?'),
+    q('SELECT s.contractor_id, s.phone, s.status, s.source, s.language_version, s.consent_text, s.ip, s.user_agent, (SELECT email FROM users WHERE id = s.recorded_by) AS recorded_by, s.created_at FROM sms_consents s WHERE s.org_id = ?'),
     q('SELECT id, name, data FROM job_templates WHERE org_id = ?'),
   ]);
   await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'org.exported' });
-  const data = { exported_at: new Date().toISOString(), organization: publicOrg(o), team: team.results, contractors: contractors.results, categories: categories.results, contractor_categories: cc.results, jobs: jobs.results, job_recipients: recipients.results, job_assignments: assignments.results, messages: messages.results, sms_consents: consents.results, job_templates: templates.results };
+  const data = { exported_at: new Date().toISOString(), organization: publicOrg(o), team: team.results, contractors: contractors.results, categories: categories.results, contractor_categories: cc.results, jobs: jobs.results, job_recipients: recipients.results, job_assignments: assignments.results, messages: messages.results, sms_consents: consents.results, job_templates: templates.results, message_templates: smsTemplates.results, note: 'Timestamps ending in _at are milliseconds since 1970-01-01 UTC.' };
   return new Response(JSON.stringify(data, null, 2), { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="taskbuzz-export-${new Date().toISOString().slice(0, 10)}.json"`, 'cache-control': 'no-store' } });
 });
 

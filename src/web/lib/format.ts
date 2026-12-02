@@ -30,7 +30,7 @@ export const pct = (v: number | null | undefined) => (v == null ? '—' : `${Mat
 export const usd = (micros: number | null | undefined) => (micros == null ? '—' : `$${(micros / 1_000_000).toFixed(2)}`);
 
 interface Sched { schedule_type: string; scheduled_date: string | null; scheduled_time: string | null; scheduled_end_date?: string | null }
-const d = (s: string, opts: Intl.DateTimeFormatOptions) => { const [y, m, day] = s.split('-').map(Number) as [number, number, number]; return new Date(Date.UTC(y, m - 1, day, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts }); };
+const d = (s: string, opts: Intl.DateTimeFormatOptions) => { const [y, m, day] = s.split('-').map(Number) as [number, number, number]; return new Date(Date.UTC(y, m - 1, day, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts, year: y === new Date().getFullYear() ? undefined : 'numeric' }); };
 const t = (s: string) => { const [h, m] = s.split(':').map(Number) as [number, number]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h >= 12 ? 'PM' : 'AM'}`; };
 /** Compact schedule label for lists ("Thu, Dec 10 · 10 AM"). */
 export function whenShort(j: Sched): string {

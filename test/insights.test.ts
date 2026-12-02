@@ -33,10 +33,10 @@ describe('analytics and dashboard numbers', () => {
     expect(row(c2.id)).toMatchObject({ received: 3, accepted: 0, declined: 1, responded: 1 });
     expect(row(c2.id).response_rate).toBeCloseTo(1 / 3);
 
-    // 9 job texts + 2 confirmations + 1 cancellation notice, all delivered by the mock adapter
-    expect(an.messages).toMatchObject({ sent: 12, delivered: 12, failed: 0, opt_outs: 0 });
+    // 3 opt-in confirmations + 9 job texts + 2 assignment confirmations + 1 cancellation notice, all delivered by the mock adapter
+    expect(an.messages).toMatchObject({ sent: 15, delivered: 15, failed: 0, opt_outs: 0 });
     expect(an.messages.est_cost_micros).toBe(an.messages.segments * 11000);
-    expect(an.messages_by_member.reduce((n: number, r: any) => n + r.messages, 0)).toBe(12);
+    expect(an.messages_by_member.reduce((n: number, r: any) => n + r.messages, 0)).toBe(15);
     expect(Object.keys(an.definitions)).toEqual(expect.arrayContaining(['fill_rate', 'response_rate', 'est_cost', 'actual_cost']));
 
     const dash = (await a.client.get('/api/insights/dashboard')).data.metrics;

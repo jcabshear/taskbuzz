@@ -79,7 +79,7 @@ export default function JobDetail() {
   if (!j) return <div className="space-y-4"><Skeleton className="h-8 w-64" /><Skeleton className="h-28" /><Skeleton className="h-72" /></div>;
 
   const open = ['open', 'partially_filled'].includes(j.status);
-  const agreedQuote: number | null = j.recipients.find((r: any) => r.quote_amount_cents != null && j.assignments.some((a: any) => a.status !== 'canceled' && a.contractor_id === r.contractor_id))?.quote_amount_cents ?? null;
+  const agreedQuote: number | null = j.positions_needed !== 1 ? null : j.recipients.find((r: any) => r.quote_amount_cents != null && j.assignments.some((a: any) => a.status !== 'canceled' && a.contractor_id === r.contractor_id))?.quote_amount_cents ?? null;
   const live = j.assignments.filter((a: any) => a.status !== 'canceled');
   const invited = j.recipients.filter((r: any) => r.wave > 0 || r.response_status !== 'pending');
   const backups = j.recipients.filter((r: any) => r.response_status === 'backup');
@@ -200,7 +200,7 @@ export default function JobDetail() {
                               </p>
                               {r.quote_amount_cents != null && <p className="mt-0.5 text-[13px] text-ink"><span className="font-semibold">{formatMoney(r.quote_amount_cents)}</span>{r.quote_note && <span className="text-muted"> — {r.quote_note}</span>}</p>}
                             </div>
-                            <span className="flex flex-wrap items-center gap-1.5"><SmsBadge status={r.sms_status} />{r.response_status === 'pending' && !open ? <Badge>{j.status === 'canceled' || j.status === 'expired' ? 'No response' : 'Filled first'}</Badge> : r.response_status === 'quote_submitted' && !open && !live.some((a: any) => a.contractor_id === r.contractor_id) ? <Badge>Quote not chosen</Badge> : <ResponseBadge status={r.response_status} />}</span>
+                            <span className="flex flex-wrap items-center gap-1.5">{open && j.assignments.some((a: any) => a.contractor_id === r.contractor_id && a.status === 'canceled' && a.cancel_reason === 'Job canceled') && <Badge tone="amber">Had this job before it was canceled</Badge>}<SmsBadge status={r.sms_status} />{r.response_status === 'pending' && !open ? <Badge>{j.status === 'canceled' || j.status === 'expired' ? 'No response' : 'Filled first'}</Badge> : r.response_status === 'quote_submitted' && !open && !live.some((a: any) => a.contractor_id === r.contractor_id) ? <Badge>Quote not chosen</Badge> : <ResponseBadge status={r.response_status} />}</span>
                             {canSelect && <Button size="sm" variant="dark" loading={assign.isPending && assign.variables?.contractor_id === r.contractor_id} onClick={() => assign.mutate({ contractor_id: r.contractor_id, source: 'staff_selected' })}>Select</Button>}
                           </li>
                         );
@@ -260,7 +260,7 @@ export default function JobDetail() {
               <Row icon={MapPin} label="Where">{[j.address_line, j.city, j.region, j.postal_code].filter(Boolean).join(', ') || '—'}</Row>
               {j.access_instructions && <Row icon={KeyRound} label="Access (assigned contractor only)">{j.access_instructions}</Row>}
               <Row icon={CircleDollarSign} label="Compensation">{formatComp(j.comp_type, j.comp_amount_cents)}</Row>
-              <Row icon={Users} label="Distribution">{JOB_MODE_LABELS[j.mode as keyof typeof JOB_MODE_LABELS]}{j.positions_needed > 1 ? ` · ${j.positions_needed} needed` : ''}{j.priority ? ` · wider group after ${j.priority.delay_minutes} min` : ''}</Row>
+              <Row icon={Users} label="Distribution">{JOB_MODE_LABELS[j.mode as keyof typeof JOB_MODE_LABELS]}{j.positions_needed > 1 ? ` · ${j.positions_needed} needed` : ''}{j.priority ? ` · then everyone who can be texted after ${j.priority.delay_minutes} min` : ''}</Row>
               {j.response_deadline_at && <Row icon={AlarmClock} label="Respond by">{formatDateTime(j.response_deadline_at)}</Row>}
               {j.categories.length > 0 && <div className="flex flex-wrap gap-1.5 py-2.5">{j.categories.map((c: any) => <Badge key={c.id}>{c.name}</Badge>)}</div>}
               <Row icon={History} label="Responsible">{j.assignee?.name ?? '—'}{j.published_at ? <span className="block text-xs text-muted">Sent {formatDateTime(j.published_at)}</span> : null}</Row>

@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { BeeLoader, Button, Checkbox, ErrorNote, Field, Input, Logo, Notice } from '../../ui';
+import { BeeLoader, Button, Checkbox, ErrorNote, Field, Input, Logo, Notice, Select } from '../../ui';
+
+const US_ZONES: [string, string][] = [['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Phoenix', 'Arizona (no daylight time)'], ['America/Los_Angeles', 'Pacific'], ['America/Anchorage', 'Alaska'], ['Pacific/Honolulu', 'Hawaii']];
 
 /** Split layout: the form, and a quiet brand panel that explains the product in one glance. */
 function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
@@ -90,11 +92,13 @@ export function Signup() {
   const nav = useNavigate();
   const invite = sp.get('invite') ?? undefined;
   const [f, setF] = useState({ name: '', email: '', password: '', org_name: '', accept_terms: false });
+  const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [tz, setTz] = useState(US_ZONES.some(([z]) => z === browserTz) ? browserTz : browserTz && browserTz !== 'UTC' ? browserTz : 'America/Denver');
   const [token, setToken] = useState('');
   const inv = useQuery({ queryKey: ['invite', invite], queryFn: () => api.get(`/auth/invites/${invite}`), enabled: !!invite, retry: false });
   useEffect(() => { if (inv.data?.email) setF((s) => ({ ...s, email: inv.data.email })); }, [inv.data]);
   const m = useMutation({
-    mutationFn: () => api.post('/auth/signup', { ...f, org_name: invite ? undefined : f.org_name, invite_token: invite, turnstile_token: token || undefined, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    mutationFn: () => api.post('/auth/signup', { ...f, org_name: invite ? undefined : f.org_name, invite_token: invite, turnstile_token: token || undefined, timezone: tz }),
     onSuccess: async () => { await refresh(); nav('/app', { replace: true }); },
   });
   if (me?.user && !m.isPending && !m.isSuccess) return <Navigate to="/app" replace />;
@@ -113,6 +117,7 @@ export function Signup() {
         {m.error && !hasFieldErrors && <ErrorNote error={m.error} />}
         <Field label="Your name" error={fieldErrors.name}>{(p) => <Input {...p} autoComplete="name" required value={f.name} onChange={set('name')} autoFocus />}</Field>
         {(!invite || inv.error) && <Field label="Business name" hint="Shown to contractors on job notifications." error={fieldErrors.org_name}>{(p) => <Input {...p} autoComplete="organization" required value={f.org_name} onChange={set('org_name')} placeholder="Summit Realty" />}</Field>}
+        {(!invite || inv.error) && <Field label="Time zone" hint="Used for job times, reminders and quiet hours.">{(p) => <Select {...p} value={tz} onChange={(e) => setTz(e.target.value)}>{!US_ZONES.some(([z]) => z === tz) && <option value={tz}>{tz}</option>}{US_ZONES.map(([z, l]) => <option key={z} value={z}>{l}</option>)}</Select>}</Field>}
         <Field label="Work email" error={fieldErrors.email}>{(p) => <Input {...p} type="email" autoComplete="email" required value={f.email} onChange={set('email')} readOnly={!!inv.data} />}</Field>
         <Field label="Password" hint="At least 10 characters." error={fieldErrors.password}>{(p) => <Input {...p} type="password" autoComplete="new-password" required minLength={10} value={f.password} onChange={set('password')} />}</Field>
         <Checkbox checked={f.accept_terms} onChange={(e) => setF((s) => ({ ...s, accept_terms: e.target.checked }))}

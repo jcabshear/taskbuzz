@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { CONSENT_VERSION, consentText } from '../../shared/constants';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { rateLimit, verifyTurnstile } from '../lib/auth';
-import { bad, clientIp, csvList, deriveToken, formatPhone, formatWhen, HttpError, newId, normalizePhone, notFound, senderKey, sha256Hex, files } from '../lib/util';
+import { bad, clientIp, csvList, deriveToken, formatPhone, formatWhen, HttpError, newId, normalizePhone, notFound, senderKey, sha256Hex, files, checkedBytes } from '../lib/util';
 import { body, date, idList, str } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { loadRecipientByToken, publicState, respond } from '../services/assignments';
 import type { JobRow } from '../services/dispatch';
-import { enqueue, queueStmt } from '../services/outbox';
+import { enqueue, optInConfirmStmt } from '../services/outbox';
 
 /**
  * Unauthenticated, token-scoped endpoints used by contractors.
@@ -21,6 +21,7 @@ pub.use('*', async (c, next) => {
   await next();
 });
 
+const maskEmail = (e: string | null) => { if (!e) return null; const [u, d] = e.split('@'); return `${u![0]}${'•'.repeat(Math.max(2, Math.min(6, u!.length - 1)))}@${d}`; };
 const brand = (org: OrgRow) => ({ name: org.name, accent_color: org.accent_color, logo_url: org.logo_key ? `/files/logo/${org.logo_key}` : null, contact_phone: org.contact_phone, contact_email: org.contact_email });
 
 async function profileUrl(env: Env, contractorId: string): Promise<string> {
@@ -78,7 +79,7 @@ pub.get('/job/:token/attachments/:id', async (c) => {
   if (!a || a.visibility === 'internal' || (a.visibility === 'assigned' && !mine)) throw notFound();
   const obj = await files(c.env).get(a.r2_key);
   if (!obj) throw notFound();
-  return new Response(obj.body, { headers: { 'content-type': a.content_type, 'content-disposition': `inline; filename="${a.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
+  return new Response(obj.body, { headers: { 'content-type': a.content_type, 'content-disposition': `${a.content_type === 'application/pdf' ? 'attachment' : 'inline'}; filename="${a.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
 });
 
 // ───────── Onboarding ─────────
@@ -98,6 +99,7 @@ pub.get('/onboard/:token', async (c) => {
   if (link.contractor_id) {
     // Personal link: prefill only what the business already typed for this person.
     prefill = await c.env.DB.prepare('SELECT first_name, last_name, company, phone, email FROM contractors WHERE id = ? AND org_id = ? AND archived_at IS NULL').bind(link.contractor_id, org.id).first();
+    if (prefill) prefill.category_ids = (await c.env.DB.prepare('SELECT category_id FROM contractor_categories WHERE contractor_id = ?').bind(link.contractor_id).all<{ category_id: string }>()).results.map((r) => r.category_id);
   }
   return c.json({ org: brand(org), categories: cats.results, consent: { version: CONSENT_VERSION, text: consentText(org.name) }, prefill, turnstile_site_key: c.env.TURNSTILE_SITE_KEY || null });
 });
@@ -165,13 +167,13 @@ pub.post('/onboard/:token', async (c) => {
       activityStmt(c.env, { orgId: org.id, contractorId, actorType: 'contractor', actorId: contractorId, action: 'consent.granted', summary: 'Gave SMS consent on the onboarding form', at: t }),
     );
     if (!suppressed && byPhone?.sms_consent !== 'granted') {
-      // Opt-in confirmation (CTIA): program, frequency, rates, HELP and STOP.
-      const q = queueStmt(c.env, { org, contractorId, toPhone: phone, kind: 'opt_in', body: `TaskBuzz: You're set to receive job opportunities from ${org.name} by text. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`, dedupeKey: `optin:${contractorId}:${t}` });
+      const q = optInConfirmStmt(c.env, org, contractorId, phone);
       stmts.push(q.stmt); ids.push(q.id);
     }
   }
   stmts.push(
-    c.env.DB.prepare('UPDATE onboarding_links SET use_count = use_count + 1 WHERE id = ?').bind(link.id),
+    // A personal link is single-use: afterwards the contractor manages things from their profile link.
+    c.env.DB.prepare(`UPDATE onboarding_links SET use_count = use_count + 1, revoked_at = CASE WHEN kind = 'personal' THEN ?1 ELSE revoked_at END WHERE id = ?2`).bind(t, link.id),
     c.env.DB.prepare(`UPDATE scheduled_tasks SET status = 'canceled' WHERE contractor_id = ? AND kind = 'onboarding_reminder' AND status = 'pending'`).bind(contractorId),
     activityStmt(c.env, { orgId: org.id, contractorId, actorType: 'contractor', actorId: contractorId, action: 'contractor.onboarded', summary: existing ? 'Completed onboarding' : 'Joined through the onboarding link', at: t }),
   );
@@ -200,9 +202,9 @@ pub.get('/profile/:token', async (c) => {
        WHERE r.contractor_id = ?1 AND r.revoked_at IS NULL AND r.token_expires_at > ?2 AND j.status IN ('open','partially_filled','assigned','in_progress')
        ORDER BY j.scheduled_at IS NULL, j.scheduled_at LIMIT 30`).bind(row.id, Date.now()).all<JobRow & { id: string; token_version: number; response_status: string; a_status: string | null }>(),
   ]);
-  const jobs = await Promise.all(work.results.filter((w) => w.a_status || w.response_status === 'backup' || ((w.status === 'open' || w.status === 'partially_filled') && w.response_status === 'pending')).map(async (w) => ({
+  const jobs = await Promise.all(work.results.filter((w) => w.a_status || w.response_status === 'backup' || ((w.status === 'open' || w.status === 'partially_filled') && ['pending', 'interested', 'quote_submitted'].includes(w.response_status))).map(async (w) => ({
     title: w.title, when_text: formatWhen(w), city: w.city, url: `/j/${await deriveToken(c.env, 'job', w.id, w.token_version)}`,
-    kind: w.a_status === 'needs_reconfirmation' ? 'reconfirm' : w.a_status ? 'mine' : w.response_status === 'backup' ? 'backup' : 'open',
+    kind: w.a_status === 'needs_reconfirmation' ? 'reconfirm' : w.a_status ? 'mine' : w.response_status === 'backup' ? 'backup' : w.response_status === 'pending' ? 'open' : 'waiting',
   })));
   const [cats, mine, suppressed] = await Promise.all([
     c.env.DB.prepare('SELECT id, name FROM categories WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(org.id).all(),
@@ -213,7 +215,7 @@ pub.get('/profile/:token', async (c) => {
     org: brand(org), categories: cats.results, consent: { version: CONSENT_VERSION, text: consentText(org.name, `the number ending ${String(row.phone ?? '').slice(-4)}`) },
     documents: docs.results, jobs,
     profile: {
-      first_name: row.first_name, last_name: row.last_name, company: row.company, phone_last4: String(row.phone ?? '').slice(-4), email: row.email, specialties: row.specialties,
+      first_name: row.first_name, last_name: row.last_name, company: row.company, phone_last4: String(row.phone ?? '').slice(-4), email: null, email_hint: maskEmail(row.email as string | null), specialties: row.specialties,
       service_areas: row.service_areas, availability: row.availability, availability_note: row.availability_note, insurance_status: row.insurance_status,
       insurance_expires_on: row.insurance_expires_on, license_info: row.license_info, sms_consent: row.sms_consent === 'granted' && !suppressed, opted_out_by_text: !!suppressed,
       category_ids: mine.results.map((m) => m.category_id),
@@ -230,7 +232,7 @@ pub.patch('/profile/:token', async (c) => {
   }).partial());
   const t = Date.now(), id = row.id as string;
   const cols: Record<string, unknown> = {
-    company: b.company, email: b.email === undefined ? undefined : b.email || null, specialties: b.specialties, service_areas: b.service_areas === undefined ? undefined : csvList(b.service_areas).join(', '),
+    company: b.company, email: b.email ? b.email : undefined, specialties: b.specialties, service_areas: b.service_areas === undefined ? undefined : csvList(b.service_areas).join(', '),
     availability: b.availability, availability_note: b.availability_note, license_info: b.license_info,
     insurance_status: b.has_insurance === undefined ? undefined : b.has_insurance == null ? 'unknown' : b.has_insurance ? 'insured' : 'not_insured',
     insurance_expires_on: b.insurance_expires_on === undefined ? undefined : b.insurance_expires_on || null,
@@ -248,12 +250,18 @@ pub.patch('/profile/:token', async (c) => {
     if (b.sms_consent && b.consent_version !== CONSENT_VERSION) throw bad('The consent text has been updated. Please reload the page and review it.', 'consent_version');
     stmts.push(
       c.env.DB.prepare(`INSERT INTO sms_consents (id, org_id, contractor_id, phone, status, source, language_version, consent_text, ip, user_agent, created_at) VALUES (?,?,?,?,?,'profile_page',?,?,?,?,?)`)
-        .bind(newId('con'), org.id, id, row.phone ?? '', b.sms_consent ? 'granted' : 'revoked', b.sms_consent ? CONSENT_VERSION : null, b.sms_consent ? consentText(org.name) : null, clientIp(c.req.raw), (c.req.header('user-agent') ?? '').slice(0, 300), t),
+        .bind(newId('con'), org.id, id, row.phone ?? '', b.sms_consent ? 'granted' : 'revoked', b.sms_consent ? CONSENT_VERSION : null, b.sms_consent ? consentText(org.name, `the number ending ${String(row.phone ?? '').slice(-4)}`) : null, clientIp(c.req.raw), (c.req.header('user-agent') ?? '').slice(0, 300), t),
       c.env.DB.prepare('UPDATE contractors SET sms_consent = ? WHERE id = ?').bind(b.sms_consent ? 'granted' : 'revoked', id),
       activityStmt(c.env, { orgId: org.id, contractorId: id, actorType: 'contractor', actorId: id, action: b.sms_consent ? 'consent.granted' : 'consent.revoked', summary: b.sms_consent ? 'Gave SMS consent from their profile page' : 'Turned off text messages from their profile page', at: t }),
     );
   }
+  const ids: string[] = [];
+  if (b.sms_consent === true && !has && row.phone && !(await c.env.DB.prepare('SELECT 1 FROM sms_suppressions WHERE phone = ? AND sender_key = ?').bind(row.phone, senderKey(org)).first())) {
+    const q = optInConfirmStmt(c.env, org, id, row.phone as string);
+    stmts.push(q.stmt); ids.push(q.id);
+  }
   await c.env.DB.batch(stmts);
+  await enqueue(c.env, c.executionCtx, ids);
   return c.json({ ok: true });
 });
 
@@ -271,7 +279,7 @@ pub.post('/profile/:token/documents', async (c) => {
   if (!['insurance', 'license', 'other'].includes(kind)) throw bad('Invalid document type.');
   const id = newId('doc');
   const key = `orgs/${org.id}/contractors/${row.id}/${id}`;
-  await files(c.env).put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await files(c.env).put(key, await checkedBytes(file), { httpMetadata: { contentType: file.type } });
   await c.env.DB.batch([
     c.env.DB.prepare('INSERT INTO contractor_documents (id, org_id, contractor_id, kind, r2_key, filename, content_type, size, expires_on, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .bind(id, org.id, row.id, kind, key, file.name.slice(0, 150), file.type, file.size, /^\d{4}-\d{2}-\d{2}$/.test(expires) ? expires : null, Date.now()),

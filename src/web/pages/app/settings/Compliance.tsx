@@ -42,7 +42,7 @@ export function Compliance() {
       <Card>
         <CardHeader title="What TaskBuzz does for you" />
         <ul className="space-y-2 text-sm text-ink-soft">
-          <li><strong className="font-medium text-ink">Proof of consent.</strong> Each opt-in stores the date and time, the exact wording shown (version {d.consent_version}), the phone number, and the device’s IP address.</li>
+          <li><strong className="font-medium text-ink">Proof of consent.</strong> Each opt-in a contractor makes themselves stores the date and time, the exact wording they saw (version {d.consent_version}), the phone number, and their device’s IP address and browser. Consent your team records is stored as that person’s own dated statement, and the contractor is texted a confirmation.</li>
           <li><strong className="font-medium text-ink">STOP is final.</strong> A contractor who replies STOP is blocked immediately. Nobody on your team — or at TaskBuzz — can switch them back on; only they can, by replying START.</li>
           <li><strong className="font-medium text-ink">Checked twice.</strong> Consent is checked when you choose recipients and again at the moment each text is sent.</li>
           <li><strong className="font-medium text-ink">Every text is identified.</strong> Messages start with “TaskBuzz:”, name your business, and job offers end with “Reply STOP to opt out.” — even if you edit the template.</li>

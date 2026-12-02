@@ -331,7 +331,7 @@ export async function cancelJob(env: Env, ctx: Ctx, org: OrgRow, job: JobRow, us
     // Release everyone (the job is already 'canceled', so the trigger frees the slots without reopening it).
     // They are told it is off, so a later reopen must not silently put them back on the job.
     env.DB.prepare(`UPDATE job_assignments SET status = 'canceled', canceled_at = ?, canceled_by = 'staff', cancel_reason = 'Job canceled' WHERE job_id = ? AND status <> 'canceled'`).bind(t, job.id),
-    env.DB.prepare(`UPDATE job_recipients SET response_status = 'pending', responded_at = NULL WHERE job_id = ? AND response_status = 'accepted'`).bind(job.id),
+    env.DB.prepare(`UPDATE job_recipients SET response_status = 'pending', responded_at = NULL WHERE job_id = ? AND response_status IN ('accepted','backup')`).bind(job.id),
     env.DB.prepare(`UPDATE scheduled_tasks SET status = 'canceled' WHERE job_id = ? AND status = 'pending'`).bind(job.id),
     // Unsent notifications for a canceled job are stopped here as well as by the send-time guard.
     env.DB.prepare(`UPDATE messages SET status = 'canceled', status_detail = 'job_canceled' WHERE job_id = ? AND status = 'queued' AND kind IN ('job_notification','backup_offer','reminder')`).bind(job.id),

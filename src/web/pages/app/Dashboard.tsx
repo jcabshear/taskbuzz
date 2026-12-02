@@ -9,7 +9,7 @@ import { formatSpan, pct, timeAgo, whenShort } from '../../lib/format';
 import { Avatar, Button, Card, CardHeader, cx, EmptyState, ErrorNote, Input, JobStatusBadge, PageHeader, Skeleton, SmsBadge, Stat } from '../../ui';
 import { Info } from './widgets/Info';
 
-interface JobRow { id: string; title: string; status: string; city: string; schedule_type: string; scheduled_date: string | null; scheduled_time: string | null; scheduled_end_date: string | null; positions_needed: number; filled_count: number; recipient_count: number; response_count: number; assigned_names: string | null; reason?: string }
+interface JobRow { reference?: string; id: string; title: string; status: string; city: string; schedule_type: string; scheduled_date: string | null; scheduled_time: string | null; scheduled_end_date: string | null; positions_needed: number; filled_count: number; recipient_count: number; response_count: number; assigned_names: string | null; reason?: string }
 
 function Row({ to, children }: { to: string; children: ReactNode }) {
   return <Link to={to} className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 text-ink no-underline transition-colors hover:bg-line-soft">{children}</Link>;
@@ -95,7 +95,7 @@ export default function Dashboard() {
                 {d.attention.map((j: JobRow) => (
                   <li key={j.id}>
                     <Link to={`/app/jobs/${j.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-ink no-underline">
-                      <span className="min-w-0 flex-1 basis-full sm:basis-0"><span className="block truncate font-medium">{j.title}</span><span className="block text-[13px] text-warning">{j.reason}</span></span>
+                      <span className="min-w-0 flex-1 basis-full sm:basis-0"><span className="block truncate font-medium">{j.reference ? <span className="mr-1.5 rounded bg-line-soft px-1.5 py-0.5 text-[11px] text-ink-soft">{j.reference}</span> : null}{j.title}</span><span className="block text-[13px] text-warning">{j.reason}</span></span>
                       <span className="text-[13px] text-muted">{whenShort(j)}</span><JobStatusBadge status={j.status} />
                     </Link>
                   </li>
@@ -126,7 +126,7 @@ export default function Dashboard() {
               {d.upcoming.length === 0 ? <EmptyState icon={CalendarClock} title="Nothing scheduled">Jobs with a date appear here as they approach.</EmptyState> : (
                 <ul>{d.upcoming.map((j: JobRow) => (
                   <li key={j.id}><Row to={`/app/jobs/${j.id}`}>
-                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{j.title}</span><span className="block truncate text-[13px] text-muted">{whenShort(j)}{j.assigned_names ? ` · ${j.assigned_names}` : j.city ? ` · ${j.city}` : ''}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{j.reference ? <span className="mr-1.5 rounded bg-line-soft px-1.5 py-0.5 text-[11px] text-ink-soft">{j.reference}</span> : null}{j.title}</span><span className="block truncate text-[13px] text-muted">{whenShort(j)}{j.assigned_names ? ` · ${j.assigned_names}` : j.city ? ` · ${j.city}` : ''}</span></span>
                     <JobStatusBadge status={j.status} />
                   </Row></li>
                 ))}</ul>

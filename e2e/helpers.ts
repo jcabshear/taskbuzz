@@ -33,7 +33,7 @@ export async function signUp(page: Page, orgName = `Summit Realty ${uniq()}`) {
 
 export async function addConsentingContractor(page: Page, first: string, last: string, categoryIds: string[] = []) {
   const c = await api(page, 'POST', '/contractors', { first_name: first, last_name: last, phone: randomPhone(), category_ids: categoryIds });
-  await api(page, 'POST', `/contractors/${c.id}/consent`, { status: 'granted', attestation: 'Signed consent form on file (test fixture)' });
+  await api(page, 'POST', `/contractors/${c.id}/consent`, { status: 'granted', attestation: 'Signed consent form on file (test fixture)', consent_date: new Date().toISOString().slice(0, 10) });
   return c.id as string;
 }
 

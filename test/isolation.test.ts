@@ -58,7 +58,7 @@ describe('organization isolation', () => {
     const own = await addContractor(b);
     await b.client.patch(`/api/contractors/${own.id}`, { category_ids: [catA] });
     expect((await b.client.get(`/api/contractors/${own.id}`)).data.categories).toEqual([]);
-    expect(await db.prepare('SELECT COUNT(*) AS n FROM messages WHERE contractor_id = ?').bind(victim.id).first<any>()).toEqual({ n: 0 });
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM messages WHERE contractor_id = ? AND org_id = ?').bind(victim.id, b.orgId).first<any>()).toEqual({ n: 0 });
   });
 
   it('keeps the same phone number in two organizations as two unrelated private records', async () => {
@@ -107,6 +107,14 @@ describe('organization isolation', () => {
     const f = new FormData();
     f.append('file', new File(['<script>alert(1)</script>'], 'x.html', { type: 'text/html' }));
     expect((await a.client.req('POST', `/api/jobs/${jobId}/attachments`, undefined, f)).status).toBe(400);
+    // …and so is HTML merely labelled as a PDF or an image
+    for (const type of ['application/pdf', 'image/png']) {
+      const g = new FormData();
+      g.append('file', new File(['<html><script>alert(1)</script></html>'], 'evil.pdf', { type }));
+      const r = await a.client.req('POST', `/api/jobs/${jobId}/attachments`, undefined, g);
+      expect(r.status).toBe(400);
+      expect(r.data.error.code).toBe('bad_file');
+    }
   });
 
   it('removing a member cuts off their access immediately', async () => {
@@ -138,6 +146,10 @@ describe('team permissions', () => {
     // member: operational work, but no team/org/billing management
     expect((await member.post('/api/jobs', { title: 'Member job' })).status).toBe(201);
     expect((await member.post('/api/org/team/invitations', { email: 'x@example.test', role: 'admin' })).status).toBe(403);
+    // vouching for someone's consent is reserved for owners and admins; withdrawing it is not
+    const unconsented = await addContractor(a, { consent: false });
+    expect((await member.post(`/api/contractors/${unconsented.id}/consent`, { status: 'granted', attestation: 'They told me it was fine', consent_date: '2026-12-01' })).status).toBe(403);
+    expect((await member.post(`/api/contractors/${c.id}/consent`, { status: 'revoked' })).status).toBe(200);
     expect((await member.patch('/api/org', { name: 'Renamed' })).status).toBe(403);
     expect((await member.get('/api/org/billing')).status).toBe(403);
     expect((await member.get('/api/org/export')).status).toBe(403);

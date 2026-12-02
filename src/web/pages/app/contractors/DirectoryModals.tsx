@@ -46,7 +46,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
           <button type="button" onClick={() => fileRef.current?.click()} className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-faint/70 bg-canvas px-4 py-8 text-center transition-colors hover:border-ink">
             <FileUp className="size-6 text-muted" aria-hidden />
             <span className="text-sm font-medium">{fileName || 'Choose a CSV file'}</span>
-            <span className="text-xs text-muted">Columns we recognize: first name, last name, company, phone, email, categories, service areas, notes</span>
+            <span className="text-xs text-muted">Any column names work — you’ll confirm how each column is read on the next step</span>
           </button>
           <Field label="Or paste CSV text" optional>{(p) => <Textarea {...p} rows={4} value={csv} onChange={(e) => { setCsv(e.target.value); setFileName(''); }} className="font-mono text-xs" placeholder={'First Name,Last Name,Mobile\nAna,Ruiz,(970) 555-0142'} />}</Field>
           <p className="text-[13px] text-muted">Not sure about the format? <button type="button" onClick={sample} className="font-medium text-ink underline">Download a sample file</button></p>

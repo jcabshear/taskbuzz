@@ -77,11 +77,20 @@ export async function handleInbound(env: Env, ctx: { waitUntil(p: Promise<unknow
       }
     } else log('warn', 'sms.inbound_unrouted', { sid: m.sid });
   }
+  const providerAnswers = env.TWILIO_HANDLES_OPT_OUT !== 'false';
+  const reply = kind === 'help' ? HELP_REPLY : kind === 'opt_out' ? 'TaskBuzz: You are unsubscribed and will receive no more messages. Reply START to resubscribe.' : kind === 'opt_in' ? 'TaskBuzz: You are resubscribed to job notifications. Msg & data rates may apply. Reply HELP for help, STOP to opt out.' : null;
+  if (reply) {
+    for (const c of matches.results) {
+      stmts.push(usageStmt(env, c.org_id, period(t), 'sms_in', 1));
+      if (kind === 'opt_in') stmts.push(env.DB.prepare(`INSERT INTO activity_logs (id, org_id, contractor_id, actor_type, actor_id, action, summary, created_at) VALUES (?,?,?,'contractor',?,'contractor.opted_in','Texted START to receive messages again',?)`).bind(newId('act'), c.org_id, c.id, c.id, t));
+      // Keep a record of the automatic answer. When the Worker sends it, this is exact; when Twilio's
+      // Advanced Opt-Out sends it, the wording is Twilio's and this row notes that an automatic reply went out.
+      stmts.push(env.DB.prepare(`INSERT INTO messages (id, org_id, contractor_id, direction, kind, body, to_phone, sender_key, status, provider, created_at, sent_at) VALUES (?,?,?,'outbound',?,?,?,?,'sent',?,?,?)`)
+        .bind(newId('msg'), c.org_id, c.id, kind, providerAnswers ? `[Automatic ${kind === 'help' ? 'HELP' : kind === 'opt_out' ? 'STOP' : 'START'} reply sent by the carrier/Twilio]` : reply, phone, sender, providerAnswers ? 'twilio-auto' : 'auto-reply', t + 1, t + 1));
+    }
+  }
   await env.DB.batch(stmts);
 
-  const providerAnswers = env.TWILIO_HANDLES_OPT_OUT !== 'false';
-  if (kind === 'help') return { reply: providerAnswers ? null : HELP_REPLY, kind, duplicate: false };
-  if (kind === 'opt_out') return { reply: providerAnswers ? null : 'TaskBuzz: You are unsubscribed and will receive no more messages. Reply START to resubscribe.', kind, duplicate: false };
-  if (kind === 'opt_in') return { reply: providerAnswers ? null : 'TaskBuzz: You are resubscribed to job notifications. Msg & data rates may apply. Reply HELP for help, STOP to opt out.', kind, duplicate: false };
+  if (reply) return { reply: providerAnswers ? null : reply, kind, duplicate: false };
   return { reply: null, kind, duplicate: false };
 }

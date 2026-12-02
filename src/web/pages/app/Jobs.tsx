@@ -86,7 +86,7 @@ function Calendar() {
               <div key={k} role="gridcell" className={cx('min-h-[104px] border-b border-r border-line-soft p-1.5 [&:nth-child(7n)]:border-r-0', out && 'bg-canvas/60')}>
                 <div className={cx('mb-1 flex size-6 items-center justify-center rounded-full text-xs tabular', k === today ? 'bg-ink font-semibold text-white' : out ? 'text-faint' : 'text-ink-soft')}>{d.getDate()}</div>
                 <div className="space-y-1">
-                  {list.slice(0, 3).map((j) => <Link key={j.id} to={`/app/jobs/${j.id}`} title={`${j.title} — ${jobProgress(j)}`} className={cx('block truncate rounded px-1.5 py-0.5 text-[11px] font-medium no-underline', tone(j.status))}>{j.scheduled_time && j.schedule_type === 'specific' ? `${whenShort(j).split(' · ')[1] ?? ''} ` : ''}{j.title}</Link>)}
+                  {list.slice(0, 3).map((j) => <Link key={j.id} to={`/app/jobs/${j.id}`} title={`${j.title} — ${jobProgress(j)}`} className={cx('block truncate rounded px-1.5 py-0.5 text-[11px] font-medium no-underline', tone(j.status))}>{j.scheduled_time && j.schedule_type === 'specific' ? `${whenShort(j).split(' · ')[1] ?? ''} ` : ''}{j.reference ? `${j.reference} · ` : ''}{j.title}</Link>)}
                   {list.length > 3 && <span className="block px-1.5 text-[11px] text-muted">+{list.length - 3} more</span>}
                 </div>
               </div>
@@ -99,7 +99,7 @@ function Calendar() {
         {q.isLoading ? <SkeletonRows rows={4} /> : agenda.length === 0 ? <p className="px-4 py-10 text-center text-sm text-muted">No scheduled jobs this month.</p> : agenda.map((d) => (
           <div key={iso(d)} className="border-b border-line-soft px-4 py-3 last:border-0">
             <p className={cx('mb-1.5 text-xs font-semibold uppercase tracking-wide', iso(d) === today ? 'text-honey-700' : 'text-muted')}>{d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{iso(d) === today && ' · Today'}</p>
-            <div className="space-y-1.5">{byDay.get(iso(d))!.map((j) => <Link key={j.id} to={`/app/jobs/${j.id}`} className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-sm text-ink no-underline"><span className="min-w-0"><span className="block truncate font-medium">{j.title}</span><span className="block truncate text-xs text-muted">{jobProgress(j)}</span></span><JobStatusBadge status={j.status} /></Link>)}</div>
+            <div className="space-y-1.5">{byDay.get(iso(d))!.map((j) => <Link key={j.id} to={`/app/jobs/${j.id}`} className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-sm text-ink no-underline"><span className="min-w-0"><span className="block truncate font-medium">{j.reference ? `${j.reference} · ` : ''}{j.title}</span><span className="block truncate text-xs text-muted">{jobProgress(j)}</span></span><JobStatusBadge status={j.status} /></Link>)}</div>
           </div>
         ))}
       </div>

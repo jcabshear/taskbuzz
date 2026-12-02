@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { rateLimit, requireCap, requireOrg } from '../lib/auth';
-import { bad, conflict, escapeLike, HttpError, newId, notFound, zonedToUtc, files } from '../lib/util';
+import { bad, conflict, escapeLike, HttpError, newId, notFound, zonedToUtc, files, checkedBytes } from '../lib/util';
 import { body, date, idList, pageParams, str, time } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { afterJobEdit, cancelAssignment, cancelJob, offerToBackups, staffAssign } from '../services/assignments';
@@ -86,7 +86,7 @@ const LIST_SELECT = `SELECT j.id, j.title, j.reference, j.status, j.mode, j.urge
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status <> 'pending') AS response_count,
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status IN ('interested','quote_submitted')) AS interest_count,
   (SELECT json_group_array(json_object('id', c.id, 'name', COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company), 'status', a.status)) FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned,
-  (SELECT r.quote_amount_cents FROM job_assignments a JOIN job_recipients r ON r.id = a.recipient_id WHERE a.job_id = j.id AND a.status <> 'canceled' AND r.quote_amount_cents IS NOT NULL LIMIT 1) AS agreed_quote_cents,
+  (SELECT r.quote_amount_cents FROM job_assignments a JOIN job_recipients r ON r.id = a.recipient_id WHERE a.job_id = j.id AND a.status <> 'canceled' AND r.quote_amount_cents IS NOT NULL AND j.positions_needed = 1 LIMIT 1) AS agreed_quote_cents,
   (SELECT u.name FROM users u WHERE u.id = j.assigned_user_id) AS assignee_name`;
 const parseList = (r: Record<string, unknown>) => ({ ...r, categories: JSON.parse((r.categories as string) || '[]'), assigned: JSON.parse((r.assigned as string) || '[]') });
 
@@ -375,7 +375,7 @@ jobs.post('/:id/attachments', requireCap('jobs.write'), async (c) => {
   if ((n?.n ?? 0) >= 10) throw bad('A job can have up to 10 attachments.');
   const id = newId('att');
   const key = `orgs/${o.id}/jobs/${job.id}/${id}`;
-  await files(c.env).put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await files(c.env).put(key, await checkedBytes(file), { httpMetadata: { contentType: file.type } });
   await c.env.DB.prepare('INSERT INTO attachments (id, org_id, job_id, r2_key, filename, content_type, size, visibility, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .bind(id, o.id, job.id, key, file.name.slice(0, 150), file.type, file.size, visibility, c.get('user').id, Date.now()).run();
   return c.json({ id }, 201);
@@ -386,7 +386,7 @@ jobs.get('/:id/attachments/:attId', async (c) => {
   if (!a) throw notFound();
   const obj = await files(c.env).get(a.r2_key);
   if (!obj) throw notFound();
-  return new Response(obj.body, { headers: { 'content-type': a.content_type, 'content-disposition': `inline; filename="${a.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
+  return new Response(obj.body, { headers: { 'content-type': a.content_type, 'content-disposition': `${a.content_type === 'application/pdf' ? 'attachment' : 'inline'}; filename="${a.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
 });
 jobs.patch('/:id/attachments/:attId', requireCap('jobs.write'), async (c) => {
   const b = await body(c, z.object({ visibility: z.enum(['recipients', 'assigned', 'internal']) }));

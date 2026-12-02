@@ -29,7 +29,7 @@ export function pageParams(c: Context<AppEnv>, defaultSize = 50) {
 }
 
 /** Minimal RFC 4180 CSV parser (quoted fields, escaped quotes, CRLF). */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, keepBlank = false): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], field = '', q = false;
   const s = text.replace(/^﻿/, '');
@@ -43,7 +43,7 @@ export function parseCsv(text: string): string[][] {
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       row.push(field); field = '';
-      if (row.some((f) => f.trim() !== '')) rows.push(row);
+      if (keepBlank || row.some((f) => f.trim() !== '')) rows.push(row);
       row = [];
     } else field += ch;
   }

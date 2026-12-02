@@ -1,4 +1,4 @@
-import { smsSegments, STOP_FOOTER } from '../../shared/constants';
+import { formatUsPhone, smsSegments, STOP_FOOTER } from '../../shared/constants';
 import type { Env, OrgRow } from '../env';
 import { deriveToken, log, newId, period, recordError, senderKey } from '../lib/util';
 import { getProvider, INVALID_NUMBER_CODES, OPTED_OUT_CODES } from './sms-provider';
@@ -285,4 +285,10 @@ export async function backfillPrices(env: Env): Promise<void> {
       if (price != null) await env.DB.prepare('UPDATE messages SET actual_cost_micros = ? WHERE id = ?').bind(price, r.id).run();
     } catch { /* try again next tick */ }
   }
+}
+
+/** The confirmation every opt-in gets (CTIA): program, frequency, rates, HELP, STOP — and who to call. */
+export function optInConfirmStmt(env: Env, org: Pick<OrgRow, 'id' | 'name' | 'messaging_service_sid' | 'sms_from_number' | 'contact_phone'>, contractorId: string, phone: string) {
+  const call = org.contact_phone ? ` Questions? Call ${org.name} ${formatUsPhone(org.contact_phone)}.` : '';
+  return queueStmt(env, { org, contractorId, toPhone: phone, kind: 'opt_in', body: `TaskBuzz: You're set to get job texts from ${org.name}. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.${call}`, dedupeKey: `optin:${contractorId}:${Date.now()}` });
 }

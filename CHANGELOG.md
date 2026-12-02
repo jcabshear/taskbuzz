@@ -64,6 +64,19 @@ was carried over.
 - Direct messages say when the 480-character limit cut off pasted text. Segmented controls no longer overflow at 320px with enlarged text spacing.
 - Analytics and dashboard numbers are covered by an automated scenario test.
 
+### After a second round of five simulated-user sessions (2 Dec 2026)
+A regression pass confirmed 17 of the 18 first-round problems fixed (the 18th partly). A two-pass black-box security review found no critical or high-severity issue.
+- **Consent evidence tightened.** The wording stored is now exactly the wording shown, including the number it applies to (version 2026-12-02.v3, whose scope also matches the SMS Terms). Staff-recorded consent requires the date it was given, is limited to owners and admins, is stored as that person's own statement rather than as if the contractor saw our wording, and sends the contractor a confirmation text. Turning texts back on from the profile page also sends a confirmation.
+- **Templates must name the business.** A job text template without `{org}`, or with unknown or malformed placeholders, is rejected.
+- **Automatic STOP / START / HELP replies are recorded** in the conversation and message log; inbound counts and the activity log are complete.
+- Sign-up shows and lets you change the time zone instead of assuming it.
+- Uploads are checked against their real file type; PDFs download rather than open inline. The contractor profile link no longer reveals their full email. A personal onboarding link closes once used.
+- CSV import understands headers like "Vendor Name", "Cell #", "Trade(s)" and "COI Expiry", always reaches the mapping step, matches near-identical categories ("Staging" → "Home staging"), splits "A / B", and reports true spreadsheet line numbers.
+- Job reference shown on the dashboard and calendar. PDFs attached to a job default to "assigned contractor only"; file names no longer truncate. Priority distribution says plainly that it widens to every category.
+- Cancelled-then-reopened jobs show who had the job before; backup-list contractors are included in reminders afterwards.
+- Contractor side: confirmation texts include the office number when set; a contractor not chosen on a "we'll choose" job sees wording that fits; "You gave up this job" state; pending quotes listed under "Your jobs"; personal onboarding links pre-tick the categories the business chose; consent text scales with enlarged text.
+- Smaller: "I'll choose" defaults to one contractor; a single accepted-quote figure only when one contractor is needed; "Quote requested" wording; other-year dates show the year in lists; "Invalid Date" on empty insurance expiry; responsible-person default.
+
 ### Not included
 - Real SMS sending is disabled pending registration and review (SECURITY.md).
 - Subscription billing (pending pricing).

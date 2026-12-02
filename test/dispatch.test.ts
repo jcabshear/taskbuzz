@@ -137,7 +137,7 @@ describe('SMS dispatch', () => {
     expect(JSON.stringify(detail.messages)).not.toMatch(/\/j\/[\w-]{22}/);
     expect(detail.activity.map((x: any) => x.action)).toContain('job.published');
     const usage = await one(`SELECT quantity FROM usage_records WHERE org_id = ? AND metric = 'sms_messages_out'`, a.orgId);
-    expect(usage.quantity).toBe(2);
+    expect(usage.quantity).toBe(4);   // 2 job texts + the 2 opt-in confirmations sent when consent was recorded
   });
 
   it('publishing twice (double click, retry) never duplicates invitations or texts', async () => {
@@ -231,6 +231,9 @@ describe('SMS dispatch', () => {
     const c = await addContractor(a);
     expect((await a.client.put('/api/org/sms-templates/job_notification', { body: 'New gig {title}' })).status).toBe(400);            // no {link}
     expect((await a.client.put('/api/org/sms-templates/job_notification', { body: 'Gig {title} {link} see http://x.co' })).status).toBe(400); // foreign link
+    expect((await a.client.put('/api/org/sms-templates/job_notification', { body: 'New gig {title} {link}' })).status).toBe(400);              // must name the business
+    expect((await a.client.put('/api/org/sms-templates/job_notification', { body: '{org}: {{title}} {link}' })).status).toBe(400);             // malformed placeholder
+    expect((await a.client.put('/api/org/sms-templates/job_notification', { body: '{org}: {discount} {link}' })).status).toBe(400);            // unknown placeholder
     const ok = await a.client.put('/api/org/sms-templates/job_notification', { body: '{org} has work: {title}, {when}. {link}' });
     expect(ok.status).toBe(200);
     const jobId = await createJob(a);

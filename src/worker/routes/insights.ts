@@ -17,7 +17,7 @@ insights.get('/dashboard', async (c) => {
       OR EXISTS (SELECT 1 FROM job_assignments a WHERE a.job_id = j.id AND a.status = 'needs_reconfirmation')
       OR (j.status IN ('assigned','in_progress') AND j.schedule_type = 'specific' AND j.scheduled_at < ${t - 6 * 3600_000})
       OR (j.status = 'expired' AND j.updated_at > ${t - 7 * 86400_000}))`;
-  const jobCols = `j.id, j.title, j.status, j.city, j.schedule_type, j.scheduled_date, j.scheduled_time, j.scheduled_end_date, j.scheduled_at, j.positions_needed, j.filled_count, j.published_at, j.updated_at,
+  const jobCols = `j.id, j.title, j.reference, j.status, j.city, j.schedule_type, j.scheduled_date, j.scheduled_time, j.scheduled_end_date, j.scheduled_at, j.positions_needed, j.filled_count, j.published_at, j.updated_at,
     (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.wave > 0) AS recipient_count,
     (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status <> 'pending') AS response_count,
     (SELECT group_concat(COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company), ', ') FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned_names`;
@@ -46,7 +46,7 @@ insights.get('/dashboard', async (c) => {
               ELSE 'Still unfilled' END AS reason
        FROM jobs j WHERE j.org_id = ? AND j.archived_at IS NULL AND ${attention} ORDER BY j.updated_at DESC LIMIT 6`).bind(o.id).all(),
     c.env.DB.prepare(
-      `SELECT a.created_at, j.id AS job_id, j.title, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS contractor_name, c.id AS contractor_id
+      `SELECT a.created_at, j.id AS job_id, j.title, j.reference, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS contractor_name, c.id AS contractor_id
        FROM job_assignments a JOIN jobs j ON j.id = a.job_id JOIN contractors c ON c.id = a.contractor_id WHERE a.org_id = ? AND a.status <> 'canceled' ORDER BY a.created_at DESC LIMIT 6`).bind(o.id).all(),
     c.env.DB.prepare(
       `SELECT a.action, a.summary, a.created_at, a.job_id, a.contractor_id, (SELECT title FROM jobs WHERE id = a.job_id) AS job_title, (SELECT COALESCE(NULLIF(trim(first_name || ' ' || last_name), ''), company) FROM contractors WHERE id = a.contractor_id) AS contractor_name

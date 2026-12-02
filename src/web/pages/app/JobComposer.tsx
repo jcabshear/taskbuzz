@@ -30,7 +30,7 @@ function payload(f: Form, spec: Spec, priority: { on: boolean; minutes: number }
     duration_minutes: f.duration_minutes ? Math.round(Number(f.duration_minutes) * 60) : null, comp_type: f.comp_type,
     comp_amount_cents: f.comp_amount && (f.comp_type === 'fixed' || f.comp_type === 'hourly') ? Math.round(Number(f.comp_amount) * 100) : null,
     urgency: f.urgency, mode: f.mode, positions_needed: f.mode === 'multiple' || f.mode === 'manual' ? Math.max(1, f.positions_needed) : 1, allow_backups: f.allow_backups,
-    response_deadline_at: f.response_deadline ? new Date(f.response_deadline).getTime() : null, assigned_user_id: f.assigned_user_id || null, category_ids: f.category_ids,
+    response_deadline_at: f.response_deadline ? new Date(f.response_deadline).getTime() : null, assigned_user_id: f.assigned_user_id || undefined, category_ids: f.category_ids,
     recipient_spec: spec, priority: priority.on && spec.type !== 'all' ? { delay_minutes: priority.minutes, spec: { type: 'all' as const } } : null,
   };
 }
@@ -82,7 +82,7 @@ export default function JobComposer() {
       special_instructions: j.special_instructions, required_specialties: j.required_specialties, internal_notes: j.internal_notes, schedule_type: j.schedule_type,
       scheduled_date: j.scheduled_date ?? '', scheduled_time: j.scheduled_time ?? '', scheduled_end_date: j.scheduled_end_date ?? '', duration_minutes: j.duration_minutes ? String(j.duration_minutes / 60) : '',
       comp_type: j.comp_type, comp_amount: j.comp_amount_cents != null ? String(j.comp_amount_cents / 100) : '', urgency: j.urgency, mode: j.mode, positions_needed: j.positions_needed,
-      allow_backups: !!j.allow_backups, response_deadline: toLocalInput(j.response_deadline_at), assigned_user_id: j.assigned_user_id ?? '', category_ids: j.categories.map((c: any) => c.id),
+      allow_backups: !!j.allow_backups, response_deadline: toLocalInput(j.response_deadline_at), assigned_user_id: j.assigned_user_id && j.assigned_user_id !== me?.user?.id ? j.assigned_user_id : '', category_ids: j.categories.map((c: any) => c.id),
     });
     if (j.recipient_spec?.type) { setSpec(j.recipient_spec); setSpecTouched(true); }
     if (j.priority) setPriority({ on: true, minutes: j.priority.delay_minutes });
@@ -177,7 +177,7 @@ export default function JobComposer() {
   // Attachments need a saved job to hang off.
   const attachments = useQuery({ queryKey: ['job', draftId, 'att'], queryFn: async () => (await api.get(`/jobs/${draftId}`)).attachments as any[], enabled: !!draftId });
   const upload = useMutation({
-    mutationFn: async (file: File) => { const id = await save(); const fd = new FormData(); fd.append('file', file); fd.append('visibility', 'recipients'); await api.post(`/jobs/${id}/attachments`, fd); },
+    mutationFn: async (file: File) => { const id = await save(); const fd = new FormData(); fd.append('file', file); fd.append('visibility', file.type === 'application/pdf' ? 'assigned' : 'recipients'); await api.post(`/jobs/${id}/attachments`, fd); },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['job', draftId, 'att'] }), onError: (e) => toast(errorMessage(e), 'error'),
   });
   const attMut = useMutation({
@@ -266,10 +266,11 @@ export default function JobComposer() {
                 <Field label="Access instructions" optional hint={<span className="inline-flex items-center gap-1"><Lock className="size-3" aria-hidden />Lockbox codes and gate codes stay hidden until someone has the job.</span>}>{(p) => <Textarea {...p} {...text('access_instructions')} rows={2} />}</Field>
               </Disclosure>
               <Disclosure title="Attachments" hint={attachments.data?.length ? `${attachments.data.length} file${attachments.data.length === 1 ? '' : 's'}` : 'Photos or PDFs'}>
+                <p className="text-[13px] text-muted">Photos start as visible to everyone invited; PDFs start as visible to the assigned contractor only. Change either below.</p>
                 <ul className="space-y-2">
                   {attachments.data?.map((a) => (
                     <li key={a.id} className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
-                      <Paperclip className="size-4 text-muted" aria-hidden /><span className="min-w-0 flex-1 truncate">{a.filename}</span>
+                      <Paperclip className="size-4 text-muted" aria-hidden /><span className="min-w-0 flex-1 basis-full break-all sm:basis-0">{a.filename}</span>
                       <span className="w-48"><Select aria-label={`Who can see ${a.filename}`} value={a.visibility} onChange={(e) => attMut.mutate({ id: a.id, visibility: e.target.value })} className="!h-8 text-[13px]">
                         <option value="recipients">Everyone invited</option><option value="assigned">Assigned contractor only</option><option value="internal">Team only</option>
                       </Select></span>
@@ -286,7 +287,7 @@ export default function JobComposer() {
                 <Field label="Reference" optional hint="A property name or work-order number to tell similar jobs apart. Team only.">{(p) => <Input {...p} {...text('reference')} maxLength={80} placeholder="e.g. 418 Elm · WO-1042" />}</Field>
                 <Field label="Internal notes" optional hint={<span className="inline-flex items-center gap-1"><EyeOff className="size-3" aria-hidden />Visible to your team only. Never included in any text or contractor page.</span>}>{(p) => <Textarea {...p} {...text('internal_notes')} rows={2} />}</Field>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Team member responsible">{(p) => <Select {...p} value={f.assigned_user_id} onChange={(e) => set('assigned_user_id', e.target.value)}><option value="">Me</option>{team.data?.members.map((m: any) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}</Select>}</Field>
+                  <Field label="Team member responsible">{(p) => <Select {...p} value={f.assigned_user_id} onChange={(e) => set('assigned_user_id', e.target.value)}><option value="">Me</option>{team.data?.members.filter((m: any) => m.user_id !== me?.user?.id).map((m: any) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}</Select>}</Field>
                   <Field label="Respond by" optional hint="The job expires if unfilled by then.">{(p) => <Input {...p} type="datetime-local" {...text('response_deadline')} />}</Field>
                 </div>
                 <Checkbox checked={f.urgency === 'urgent'} onChange={(e) => set('urgency', e.target.checked ? 'urgent' : 'normal')} label="Urgent" description="Marked urgent for contractors and sent immediately, even during quiet hours." />
@@ -300,7 +301,7 @@ export default function JobComposer() {
               <div role="radiogroup" aria-label="How should it be filled?" className="mt-3 grid gap-2 sm:grid-cols-2">
                 {(Object.keys(JOB_MODE_LABELS) as JobMode[]).map((m) => (
                   <label key={m} className={cx('flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors', f.mode === m ? 'border-ink bg-honey-50' : 'border-line hover:border-faint')}>
-                    <input type="radio" name="mode" className="mt-0.5 size-4 accent-ink" checked={f.mode === m} onChange={() => set('mode', m)} />
+                    <input type="radio" name="mode" className="mt-0.5 size-4 accent-ink" checked={f.mode === m} onChange={() => setF((s) => ({ ...s, mode: m, positions_needed: m === 'multiple' ? Math.max(2, s.positions_needed) : 1 }))} />
                     <span><span className="block text-sm font-medium">{JOB_MODE_LABELS[m]}{m === 'first_to_accept' && <span className="ml-1.5 rounded-full bg-honey-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-honey-800">Fastest</span>}</span><span className="block text-[13px] text-muted">{JOB_MODE_HELP[m]}</span></span>
                   </label>
                 ))}
@@ -317,7 +318,7 @@ export default function JobComposer() {
               {f.mode !== 'direct' && effectiveSpec.type !== 'all' && (
                 <div className="mt-4 rounded-lg bg-line-soft p-3">
                   <Checkbox checked={priority.on} onChange={(e) => setPriority((s) => ({ ...s, on: e.target.checked }))} label="Priority distribution"
-                    description={<>These contractors get it first. If it’s still unfilled after <input type="number" min={5} max={10080} aria-label="Minutes to wait" value={priority.minutes} onChange={(e) => setPriority((s) => ({ ...s, minutes: Math.max(5, Number(e.target.value) || 30) }))} className="mx-0.5 h-7 w-16 rounded border border-line bg-surface px-1.5 text-center text-[13px]" /> minutes, it goes to all your eligible contractors.</>} />
+                    description={<>The people chosen above get it first. If nobody has taken it after <input type="number" min={5} max={10080} aria-label="Minutes to wait" value={priority.minutes} onChange={(e) => setPriority((s) => ({ ...s, minutes: Math.max(5, Number(e.target.value) || 30) }))} className="mx-0.5 h-8 w-20 rounded border border-line bg-surface px-1.5 text-center text-sm text-ink" /> minutes, it is also sent to <strong className="font-semibold text-ink">everyone in your network who can be texted — every category</strong>. Leave this off to keep the job with the people you chose.</>} />
                 </div>
               )}
             </Card>

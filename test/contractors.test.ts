@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONSENT_VERSION } from '../src/shared/constants';
+import { CONSENT_VERSION, consentText, formatUsPhone } from '../src/shared/constants';
 import { addContractor, categoryId, createJob, db, messagesFor, one, phone, raw, signup } from './helpers';
 
 async function sharedLink(a: Awaited<ReturnType<typeof signup>>) {
@@ -27,10 +27,18 @@ describe('contractor directory', () => {
     const a = await signup();
     const c = await addContractor(a, { consent: false });
     expect((await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted' })).status).toBe(400);
-    expect((await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted', attestation: 'Verbal consent by phone 2 Dec, noted by Olive' })).status).toBe(200);
+    expect((await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted', attestation: 'Verbal consent by phone, noted by Olive' })).status).toBe(400);            // when?
+    expect((await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted', attestation: 'Verbal consent by phone, noted by Olive', consent_date: '2999-01-01' })).status).toBe(400);
+    expect((await a.client.post(`/api/contractors/${c.id}/consent`, { status: 'granted', attestation: 'Verbal consent by phone, noted by Olive', consent_date: '2026-11-30' })).status).toBe(200);
     const led = await one('SELECT status, source, consent_text, recorded_by, language_version FROM sms_consents WHERE contractor_id = ?', c.id);
-    expect(led).toMatchObject({ status: 'granted', source: 'staff_attested', recorded_by: a.userId, language_version: CONSENT_VERSION });
+    // no wording version: the contractor never saw our wording, so we do not claim they did
+    expect(led).toMatchObject({ status: 'granted', source: 'staff_attested', recorded_by: a.userId, language_version: null });
     expect(led.consent_text).toContain('Verbal consent');
+    expect(led.consent_text).toContain('2026-11-30');
+    // and the contractor is told straight away, with how to stop
+    const texts = await messagesFor('contractor_id = ?', c.id);
+    expect(texts.map((m) => m.kind)).toEqual(['opt_in']);
+    expect(texts[0].body).toMatch(/STOP/);
   });
 
   it('rejects invalid numbers and duplicate phone numbers within an organization', async () => {
@@ -141,7 +149,14 @@ describe('CSV import', () => {
     const a = await signup();
     const file = 'Vendor,Cell,Trade,Region\nPat Vendor,512-555-0177,Plumbing,North Austin';
     const guess = await a.client.post('/api/contractors/import', { csv: file, dry_run: true });
-    expect(guess.data.columns.map((c: any) => [c.header, c.field])).toEqual([['Vendor', null], ['Cell', 'phone'], ['Trade', 'categories'], ['Region', null]]);
+    expect(guess.data.columns.map((c: any) => [c.header, c.field])).toEqual([['Vendor', 'name'], ['Cell', 'phone'], ['Trade', 'categories'], ['Region', null]]);
+    // awkward real-world headers are understood, and a file with nothing recognisable still reaches the mapping step
+    const awkward = await a.client.post('/api/contractors/import', { csv: 'Vendor Name,Cell #,Trade(s),COI Expiry\nPat Vendor,512-555-0190,Staging / Plumbing,6/30/2027', dry_run: true });
+    expect(awkward.data.columns.map((c: any) => c.field)).toEqual(['name', 'phone', 'categories', 'insurance_expires_on']);
+    expect(awkward.data.new_categories).toEqual([]);                      // "Staging" matched the existing "Home staging"
+    const unknown = await a.client.post('/api/contractors/import', { csv: 'Who,Digits\nPat,512-555-0191', dry_run: true });
+    expect(unknown.status).toBe(200);
+    expect(unknown.data.columns.map((c: any) => c.field)).toEqual([null, null]);
     const res = await a.client.post('/api/contractors/import', { csv: file, mapping: { Vendor: 'name', Region: 'service_areas', Trade: '' } });
     expect(res.data).toMatchObject({ created: 1, columns_ignored: ['Trade'] });
     expect((await a.client.get('/api/contractors')).data.items[0]).toMatchObject({ first_name: 'Pat', last_name: 'Vendor', service_areas: 'North Austin', categories: [] });
@@ -193,6 +208,7 @@ describe('contractor onboarding and consent', () => {
     const led = await one('SELECT * FROM sms_consents WHERE contractor_id = ?', c.id);
     expect(led).toMatchObject({ status: 'granted', source: 'onboarding_form', language_version: CONSENT_VERSION, ip: '203.0.113.9', user_agent: 'TestPhone/1.0', phone: p });
     expect(led.consent_text).toContain('reply STOP');
+    expect(led.consent_text).toBe(consentText(a.orgName, formatUsPhone(p)));        // exactly what the form displays for this number
     expect(led.consent_text).toContain(`(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}`);   // the stored wording names the exact number
     expect(led.created_at).toBeGreaterThan(Date.now() - 10_000);
     const msgs = await messagesFor('contractor_id = ?', c.id);

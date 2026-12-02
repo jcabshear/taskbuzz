@@ -3,14 +3,15 @@ import { BellOff, BellRing, CheckCircle2, FileText, Paperclip } from 'lucide-rea
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { api, ApiError, errorMessage } from '../../lib/api';
+import { formatUsPhone } from '../../../shared/constants';
 import { Checkbox, ChipSelect, cx, ErrorNote, Field, Input, Notice, Select } from '../../ui';
 import { AccentButton, checkDoc, Choice, DOC_ACCEPT, LinkProblem, PlainButton, PublicShell, PublicSkeleton, validEmail, type Brand } from './onboard/Shell';
 
 interface Data {
   org: Brand; categories: { id: string; name: string }[]; consent: { version: string; text: string };
   documents?: { id: string; kind: string; filename: string; expires_on: string | null; created_at: number }[];
-  jobs?: { title: string; when_text: string; city: string; url: string; kind: 'mine' | 'reconfirm' | 'backup' | 'open' }[];
-  profile: { first_name: string; last_name: string; company: string; phone_last4: string; email: string | null; specialties: string; service_areas: string; availability: 'available' | 'unavailable'; availability_note: string; insurance_status: string; insurance_expires_on: string | null; license_info: string; sms_consent: boolean; opted_out_by_text: boolean; category_ids: string[] };
+  jobs?: { title: string; when_text: string; city: string; url: string; kind: 'mine' | 'reconfirm' | 'backup' | 'open' | 'waiting' }[];
+  profile: { first_name: string; last_name: string; company: string; phone_last4: string; email: string | null; email_hint?: string | null; specialties: string; service_areas: string; availability: 'available' | 'unavailable'; availability_note: string; insurance_status: string; insurance_expires_on: string | null; license_info: string; sms_consent: boolean; opted_out_by_text: boolean; category_ids: string[] };
 }
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="space-y-4 rounded-xl border border-line bg-surface p-4"><h2 className="text-[15px] font-semibold">{title}</h2>{children}</section>;
 
@@ -77,8 +78,8 @@ export default function Profile() {
             <ul className="-mt-1 divide-y divide-line-soft">
               {q.data!.jobs!.map((j) => (
                 <li key={j.url}><a href={j.url} className="flex min-h-14 items-center justify-between gap-3 py-2.5 text-ink no-underline">
-                  <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{j.title}</span><span className="block truncate text-[13px] text-muted">{j.when_text}{j.city ? ` · ${j.city}` : ''}</span></span>
-                  <span className={cx('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold', j.kind === 'mine' ? 'bg-success-soft text-success' : j.kind === 'reconfirm' ? 'bg-honey-100 text-honey-800' : j.kind === 'backup' ? 'bg-line-soft text-ink-soft' : 'bg-honey-100 text-honey-800')}>{{ mine: 'Yours', reconfirm: 'Please confirm', backup: 'Backup list', open: 'Open — respond' }[j.kind]}</span>
+                  <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{j.title}</span><span className="block text-[13px] text-muted">{j.when_text}{j.city ? ` · ${j.city}` : ''}</span></span>
+                  <span className={cx('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold', j.kind === 'mine' ? 'bg-success-soft text-success' : j.kind === 'reconfirm' ? 'bg-honey-100 text-honey-800' : j.kind === 'backup' ? 'bg-line-soft text-ink-soft' : 'bg-honey-100 text-honey-800')}>{{ mine: 'Yours', reconfirm: 'Please confirm', backup: 'Backup list', open: 'Open — respond', waiting: 'Waiting to hear back' }[j.kind]}</span>
                 </a></li>
               ))}
             </ul>
@@ -87,7 +88,7 @@ export default function Profile() {
         {!!q.data!.documents?.length && (
           <Section title="Documents on file">
             <ul className="-mt-1 divide-y divide-line-soft text-sm">
-              {q.data!.documents!.map((d) => <li key={d.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{d.filename}</span><span className="shrink-0 text-xs capitalize text-muted">{d.kind}{d.expires_on ? ` · expires ${d.expires_on}` : ''}</span></li>)}
+              {q.data!.documents!.map((d) => <li key={d.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 break-all">{d.filename}</span><span className="shrink-0 text-xs capitalize text-muted">{d.kind}{d.expires_on ? ` · expires ${d.expires_on}` : ''}</span></li>)}
             </ul>
           </Section>
         )}
@@ -112,7 +113,7 @@ export default function Profile() {
             <PlainButton className="w-full" disabled={texts.isPending} onClick={() => texts.mutate(false)}>{texts.isPending ? 'Turning off…' : 'Turn off job texts'}</PlainButton>
           </> : <>
             <p className="flex items-start gap-2.5 text-sm text-ink-soft"><BellOff className="mt-0.5 size-[18px] shrink-0 text-muted" aria-hidden />Job texts are off. You won’t get any texts from us — not new job offers, and not updates about jobs you already have — so check this page for your jobs.</p>
-            <div className="rounded-lg border border-line p-3"><Checkbox checked={agree} onChange={(e) => setAgree(e.target.checked)} className="[&_input]:size-6 [&_input]:mt-0" label={<span className="text-[13px] leading-relaxed text-ink-soft">{consent.text}</span>} /></div>
+            <div className="rounded-lg border border-line p-3"><Checkbox checked={agree} onChange={(e) => setAgree(e.target.checked)} className="[&_input]:size-6 [&_input]:mt-0" label={<span className="text-sm leading-relaxed text-ink-soft">{consent.text}</span>} /></div>
             <AccentButton disabled={!agree} loading={texts.isPending} onClick={() => texts.mutate(true)}>Turn on job texts</AccentButton>
             <p className="text-xs text-muted">See the <a href="/sms-terms" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">SMS Terms</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">Privacy Policy</a>.</p>
           </>}
@@ -127,8 +128,8 @@ export default function Profile() {
 
         <Section title="Contact">
           <Field label="Company" optional>{(a) => <Input {...a} className="!h-12" autoComplete="organization" value={f.company} onChange={(e) => set('company', e.target.value)} />}</Field>
-          <Field label="Email" optional error={emailErr}>{(a) => <Input {...a} className="!h-12" type="email" inputMode="email" autoComplete="email" value={f.email} onChange={(e) => set('email', e.target.value)} />}</Field>
-          <p className="text-xs text-muted">To change your name or mobile number, contact {org.name}{org.contact_phone ? <> at <a href={`tel:${org.contact_phone}`} className="text-ink-soft">{org.contact_phone}</a></> : org.contact_email ? <> at <a href={`mailto:${org.contact_email}`} className="text-ink-soft">{org.contact_email}</a></> : null}.</p>
+          <Field label="Email" optional error={emailErr}>{(a) => <Input {...a} className="!h-12" type="email" inputMode="email" autoComplete="email" placeholder={p.email_hint ? `${p.email_hint} — type to change` : 'you@example.com'} value={f.email} onChange={(e) => set('email', e.target.value)} />}</Field>
+          <p className="text-xs text-muted">To change your name or mobile number, contact {org.name}{org.contact_phone ? <> at <a href={`tel:${org.contact_phone}`} className="text-ink-soft">{formatUsPhone(org.contact_phone)}</a></> : org.contact_email ? <> at <a href={`mailto:${org.contact_email}`} className="text-ink-soft">{org.contact_email}</a></> : null}.</p>
         </Section>
 
         <Section title="Insurance and license">

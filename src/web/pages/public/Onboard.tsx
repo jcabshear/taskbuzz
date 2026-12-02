@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, BellOff, Check, CheckCircle2, FileText, MessageS
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { api, ApiError, errorMessage } from '../../lib/api';
+import { consentText, formatUsPhone } from '../../../shared/constants';
 import { Checkbox, ChipSelect, cx, ErrorNote, Field, Input, Notice } from '../../ui';
 import { AccentButton, checkDoc, Choice, DOC_ACCEPT, LinkProblem, PlainButton, PublicShell, PublicSkeleton, Turnstile, typePhone, validEmail, validPhone, type Brand } from './onboard/Shell';
 
@@ -29,9 +30,10 @@ export default function Onboard() {
 
   useEffect(() => {
     const p = q.data?.prefill;
-    if (p) setF((s) => ({ ...s, first_name: p.first_name || s.first_name, last_name: p.last_name || s.last_name, company: p.company || s.company, phone: p.phone ? typePhone(p.phone.replace(/^\+1/, '')) : s.phone, email: p.email || s.email }));
+    if (p) setF((s) => ({ ...s, category_ids: (p as any).category_ids?.length ? (p as any).category_ids : s.category_ids, first_name: p.first_name || s.first_name, last_name: p.last_name || s.last_name, company: p.company || s.company, phone: p.phone ? typePhone(p.phone.replace(/^\+1/, '')) : s.phone, email: p.email || s.email }));
   }, [q.data]);
   useEffect(() => { top.current?.focus(); window.scrollTo(0, 0); }, [step, done]);
+  useEffect(() => { if (q.data) document.title = `Join ${q.data.org.name} · TaskBuzz`; }, [q.data]);
 
   const submit = useMutation({
     mutationFn: async (withConsent: boolean) => {
@@ -168,7 +170,7 @@ export default function Onboard() {
             {['New job opportunities, assignment confirmations, schedule changes and reminders', 'Only about work with ' + org.name + ' — never marketing', 'How often depends on how many jobs come up. Message and data rates may apply', 'Reply STOP at any time to unsubscribe, or HELP for help'].map((t) => <li key={t} className="flex gap-2.5"><Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />{t}</li>)}
           </ul>
           <div className={cx('rounded-xl border-2 p-4 transition-colors', consent ? 'border-ink bg-surface' : 'border-line bg-surface')}>
-            <Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} className="[&_input]:size-6 [&_input]:mt-0" label={<span className="text-[13px] leading-relaxed text-ink-soft">{c.text}</span>} />
+            <Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} className="[&_input]:size-6 [&_input]:mt-0" label={<span className="text-sm leading-relaxed text-ink-soft">{consentText(org.name, formatUsPhone('+1' + f.phone.replace(/\D/g, '').slice(-10)))}</span>} />
           </div>
           <p className="text-xs text-muted">See our <a href="/sms-terms" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">SMS Terms</a>, <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">Privacy Policy</a> and <a href="/terms" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">Terms of Service</a>. Your number is never sold or shared for marketing.</p>
           <Turnstile siteKey={q.data!.turnstile_site_key} onToken={setTurnstile} />

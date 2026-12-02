@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDateTime, formatPhone, formatSpan, timeAgo, whenShort } from '../../lib/format';
-import { Avatar, Badge, Button, Card, CardHeader, ChipSelect, Confirm, ContractorStatusBadge, EmptyState, ErrorNote, Field, JobStatusBadge, Modal, Notice, PageHeader, ResponseBadge, Skeleton, Stat, Textarea, useCopy, useToast } from '../../ui';
+import { Avatar, Badge, Button, Card, CardHeader, ChipSelect, Confirm, ContractorStatusBadge, EmptyState, ErrorNote, Field, JobStatusBadge, Modal, Notice, PageHeader, ResponseBadge, Skeleton, Stat, Textarea, useCopy, useToast, Input } from '../../ui';
 import { ContractorFormModal, useCategories } from './contractors/ContractorForm';
 
 const SOURCE: Record<string, string> = {
@@ -33,12 +33,13 @@ export default function ContractorDetail() {
 
   const [modal, setModal] = useState<null | 'edit' | 'archive' | 'attest' | 'revoke' | 'invite' | 'cats' | 'notes'>(null);
   const [attestation, setAttestation] = useState('');
+  const [consentDate, setConsentDate] = useState('');
   const [notes, setNotes] = useState('');
   const [catSel, setCatSel] = useState<string[]>([]);
   const [invite, setInvite] = useState<{ url: string; emailed: boolean } | null>(null);
 
   const archive = useMutation({ mutationFn: (archived: boolean) => api.post(`/contractors/${id}/archive`, { archived }), onSuccess: (_d, a) => { refresh(); toast(a ? 'Contractor archived' : 'Contractor restored'); setModal(null); }, onError: fail });
-  const consent = useMutation({ mutationFn: (b: { status: string; attestation?: string }) => api.post(`/contractors/${id}/consent`, b), onSuccess: (_d, b) => { refresh(); toast(b.status === 'granted' ? 'Consent recorded' : 'Consent revoked'); setModal(null); setAttestation(''); } });
+  const consent = useMutation({ mutationFn: (b: { status: string; attestation?: string; consent_date?: string }) => api.post(`/contractors/${id}/consent`, b), onSuccess: (_d, b) => { refresh(); toast(b.status === 'granted' ? 'Consent recorded' : 'Consent revoked'); setModal(null); setAttestation(''); } });
   const sendInvite = useMutation({ mutationFn: (send_email: boolean | 'shared') => api.post<{ url: string; emailed: boolean }>(`/contractors/${id}/invite`, typeof send_email === 'boolean' ? { send_email } : { shared: true }), onSuccess: (r) => { setInvite(r); refresh(); if (r.emailed) toast('Invitation emailed'); }, onError: fail });
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/contractors/${id}`, b), onSuccess: () => { refresh(); toast('Saved'); setModal(null); }, onError: fail });
 
@@ -144,7 +145,7 @@ export default function ContractorDetail() {
             {write && !archived && (
               <div className="mt-4 flex flex-col gap-2">
                 {!granted && <Button variant="primary" icon={Send} loading={sendInvite.isPending && modal !== 'invite'} onClick={() => { setInvite(null); setModal('invite'); sendInvite.mutate(false); }}>Get onboarding link</Button>}
-                {!granted && !optedOut && <Button icon={ShieldCheck} onClick={() => setModal('attest')}>Record consent</Button>}
+                {!granted && !optedOut && can('org.manage') && <Button icon={ShieldCheck} onClick={() => setModal('attest')}>Record consent</Button>}
                 {granted && <Button variant="danger" icon={ShieldOff} onClick={() => setModal('revoke')}>Revoke consent</Button>}
               </div>
             )}
@@ -168,7 +169,7 @@ export default function ContractorDetail() {
             <CardHeader title="Insurance & license" />
             <dl className="divide-y divide-line-soft">
               <Row label="Liability">{<Badge tone={c.insurance_status === 'insured' ? 'green' : c.insurance_status === 'expired' ? 'red' : 'neutral'}>{INSURANCE[c.insurance_status]}</Badge>}</Row>
-              <Row label="Expires">{new Date(`${c.insurance_expires_on}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}</Row>
+              <Row label="Expires">{!c.insurance_expires_on ? '—' : new Date(`${c.insurance_expires_on}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}</Row>
               <Row label="License">{c.license_info}</Row>
             </dl>
             {c.documents.length > 0 && (
@@ -218,14 +219,15 @@ export default function ContractorDetail() {
       </Modal>
 
       <Modal open={modal === 'attest'} onClose={() => { setModal(null); consent.reset(); }} title="Record SMS consent"
-        footer={<><Button onClick={() => { setModal(null); consent.reset(); }}>Cancel</Button><Button variant="dark" loading={consent.isPending} disabled={attestation.trim().length < 10} onClick={() => consent.mutate({ status: 'granted', attestation: attestation.trim() })}>I confirm — record consent</Button></>}>
+        footer={<><Button onClick={() => { setModal(null); consent.reset(); }}>Cancel</Button><Button variant="dark" loading={consent.isPending} disabled={attestation.trim().length < 10 || !consentDate} onClick={() => consent.mutate({ status: 'granted', attestation: attestation.trim(), consent_date: consentDate })}>I confirm — record consent</Button></>}>
         <div className="space-y-4">
           {consent.error && <ErrorNote error={consent.error} />}
           <Notice tone="honey" icon={ShieldCheck}>Only do this if {name} has clearly and personally agreed to receive job texts from TaskBuzz on behalf of your business — for example on a signed form. Texting someone without their consent can break the law and carrier rules. Your name, the time and what you write below are stored as the record.</Notice>
-          <Field label="How and when did they give consent?" hint="For example: “Signed paper consent form on file, 3 Dec 2026.”">{(p) => <Textarea {...p} value={attestation} onChange={(e) => setAttestation(e.target.value)} maxLength={500} data-autofocus />}</Field>
+          <Field label="Date they gave consent">{(p) => <Input {...p} type="date" max={new Date().toISOString().slice(0, 10)} value={consentDate} onChange={(e) => setConsentDate(e.target.value)} />}</Field>
+          <Field label="How did they give consent?" hint="For example: “Signed paper consent form on file, 3 Dec 2026.”">{(p) => <Textarea {...p} value={attestation} onChange={(e) => setAttestation(e.target.value)} maxLength={500} data-autofocus />}</Field>
           <p className="text-[13px] text-muted">When possible, send the onboarding link instead — the contractor agrees themselves and the record is stronger.</p>
         </div>
-      {attestation.trim().length < 10 && <p className="mt-2 text-[13px] text-muted">Write at least a short sentence (10+ characters): how and when did they agree?</p>}
+      {attestation.trim().length < 10 && <p className="mt-2 text-[13px] text-muted">Enter the date and at least a short sentence (10+ characters) on how they agreed. They’ll get a text confirming it, with how to opt out.</p>}
       </Modal>
 
       <Confirm open={modal === 'revoke'} onClose={() => setModal(null)} onConfirm={() => consent.mutate({ status: 'revoked' })} loading={consent.isPending} danger confirmLabel="Revoke consent" title="Stop texting this contractor?">

@@ -38,7 +38,7 @@ function Frame({ org, children, footer, pad, subtitle }: { org?: JobView['org'];
       </header>
       <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-8 pt-5">{children}</main>
       {footer}
-      <footer className={cx('mx-auto flex max-w-lg items-center justify-center gap-1.5 px-4 text-xs text-faint', pad ? 'pb-48' : 'pb-6')}><BeeMark size={14} /> Sent with TaskBuzz · <a href="/sms-terms" className="text-muted">SMS terms</a> · <a href="/privacy" className="text-muted">Privacy</a></footer>
+      <footer className={cx('mx-auto flex max-w-lg items-center justify-center gap-1.5 px-4 text-xs text-faint', pad ? 'pb-48' : 'pb-6')}><BeeMark size={14} /> Sent with TaskBuzz · <a href="/sms-terms" className="inline-block py-2 text-muted">SMS terms</a> · <a href="/privacy" className="inline-block py-2 text-muted">Privacy</a></footer>
     </div>
   );
 }
@@ -147,7 +147,7 @@ export default function JobPage() {
       case 'accepted':
         return (
           <StatusPanel tone="success" icon={<SuccessMark />} title={justAccepted ? `It’s yours${d.contractor?.first_name ? `, ${d.contractor.first_name}` : ''}!` : 'You have this job'}>
-            {d.org.name} has been notified and a confirmation text is on its way. {d.assigned_details?.address_line ? 'The address is below.' : `${d.org.name} hasn’t added the street address yet — they’ll send it to you, or you can call them.`}
+            {justAccepted ? `${d.org.name} has been notified and a confirmation text is on its way. ` : ''}{d.assigned_details?.address_line ? 'The address is below.' : `${d.org.name} hasn’t added the street address yet — they’ll send it to you, or you can call them.`}
           </StatusPanel>
         );
       case 'needs_reconfirmation':
@@ -158,7 +158,7 @@ export default function JobPage() {
       case 'filled':
         return (
           <StatusPanel icon={<Users className="mx-auto size-9 text-muted" aria-hidden />} title="This job has been filled">
-            Another contractor accepted it first. {d.my_response?.status === 'backup' ? <strong className="font-semibold text-ink">You’re on the backup list — we’ll text you if it opens up.</strong> : has('backup') ? 'Want to be first in line if it opens up again?' : 'Thanks for taking a look.'}
+            {job.mode === 'manual' ? `${d.org.name} chose another contractor for this one. ` : 'Another contractor accepted it first. '}{d.my_response?.status === 'backup' ? <strong className="font-semibold text-ink">You’re on the backup list — we’ll text you if it opens up.</strong> : has('backup') ? 'Want to be first in line if it opens up again?' : 'Thanks for taking a look.'}
           </StatusPanel>
         );
       case 'canceled':
@@ -166,6 +166,7 @@ export default function JobPage() {
       case 'expired':
         return <StatusPanel icon={<Hourglass className="mx-auto size-9 text-muted" aria-hidden />} title="This job is no longer available">The response window has closed.</StatusPanel>;
       default:
+        if (d.my_response?.status === 'withdrawn') return <StatusPanel title="You gave up this job">{d.org.name} has been told. It’s open again — if things change you can still take it back while it’s available.</StatusPanel>;
         if (d.my_response?.status === 'declined') return <StatusPanel title="You declined this job">Changed your mind? You can still accept while it’s open.</StatusPanel>;
         if (d.my_response?.status === 'interested') return <StatusPanel tone="success" icon={<Check className="mx-auto size-8 text-success" aria-hidden />} title="You’re marked as interested">{d.org.name} will be in touch if you’re selected.</StatusPanel>;
         if (d.my_response?.status === 'quote_submitted') return <StatusPanel tone="success" icon={<Check className="mx-auto size-8 text-success" aria-hidden />} title={`Quote sent: ${formatMoney(d.my_response.quote_amount_cents)}`}>{d.org.name} will be in touch if you’re selected. You can send an updated quote below.</StatusPanel>;
@@ -200,7 +201,7 @@ export default function JobPage() {
           <div className="border-b border-line-soft px-5 pb-4 pt-5">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               {job.urgency === 'urgent' && <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
-              {d.state === 'open' && job.positions_needed > 1 && <span className="rounded-full bg-honey-100 px-2.5 py-0.5 text-xs font-semibold text-honey-800">{job.positions_left} of {job.positions_needed} spots left</span>}
+              {d.state === 'open' && job.positions_needed > 1 && <span className="rounded-full bg-honey-100 px-2.5 py-0.5 text-xs font-semibold text-honey-800">{job.positions_needed} people needed · {job.positions_left} still open</span>}
               {d.state === 'open' && job.positions_needed === 1 && job.mode !== 'manual' && <span className="rounded-full bg-honey-100 px-2.5 py-0.5 text-xs font-semibold text-honey-800">{job.mode === 'direct' ? 'Offered to you' : 'Available — first to accept'}</span>}
               {d.state === 'open' && job.mode === 'manual' && <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-xs font-semibold text-info">{d.org.name} will choose</span>}
             </div>

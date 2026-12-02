@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { CONSENT_VERSION } from '../../shared/constants';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { assertCap, audit, requireCap, requireOrg } from '../lib/auth';
 import { bad, conflict, csvList, deriveToken, escapeLike, localDate, newId, normalizePhone, notFound, orgSettings, senderKey, sha256Hex, files } from '../lib/util';
 import { body, date, idList, optStr, pageParams, parseCsv, str, toCsv } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { sendEmail } from '../services/email';
+import { enqueue, optInConfirmStmt } from '../services/outbox';
 import { scheduleTaskStmt } from '../services/tasks';
 
 export const contractors = new Hono<AppEnv>();
@@ -140,7 +140,10 @@ contractors.post('/', requireCap('contractors.write'), async (c) => {
   return c.json({ id }, 201);
 });
 
+const normHeader = (h: string) => h.toLowerCase().replace(/\(s\)/g, 's').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const HEADER_ALIASES: Record<string, string> = {
+  'vendor name': 'name', vendor: 'name', 'contractor name': 'name', contractor: 'name', contact: 'name', 'contact name': 'name', 'cell phone': 'phone', 'mobile phone': 'phone', 'mobile number': 'phone', 'phone no': 'phone', tel: 'phone',
+  trades: 'categories', 'service type': 'categories', type: 'categories', 'coi expiry': 'insurance_expires_on', 'coi expiration': 'insurance_expires_on', 'coi expires': 'insurance_expires_on', coi: 'insurance_expires_on', comments: 'notes',
   'first name': 'first_name', first: 'first_name', firstname: 'first_name', 'last name': 'last_name', last: 'last_name', lastname: 'last_name', name: 'name', 'full name': 'name',
   company: 'company', 'company name': 'company', business: 'company', phone: 'phone', 'phone number': 'phone', mobile: 'phone', cell: 'phone', email: 'email', 'email address': 'email',
   category: 'categories', categories: 'categories', 'service categories': 'categories', services: 'categories', trade: 'categories', specialties: 'specialties', specialty: 'specialties',
@@ -154,13 +157,16 @@ const HEADER_ALIASES: Record<string, string> = {
 contractors.post('/import', requireCap('contractors.write'), async (c) => {
   const o = c.get('org');
   const b = await body(c, z.object({ csv: z.string().max(2_000_000), dry_run: z.boolean().default(false), create_categories: z.boolean().default(true), mapping: z.record(z.string(), z.string().nullable()).optional() }));
-  const rows = parseCsv(b.csv);
+  const parsed = parseCsv(b.csv, true);
+  const lineOf = parsed.map((_, i) => i + 1).filter((_, i) => parsed[i]!.some((f) => f.trim() !== ''));   // spreadsheet line of each non-blank row
+  const rows = parsed.filter((r) => r.some((f) => f.trim() !== ''));
   if (rows.length < 2) throw bad('The file needs a header row and at least one contractor.');
   if (rows.length > 2001) throw bad('Import up to 2,000 contractors at a time.');
   const FIELDS = new Set(Object.values(HEADER_ALIASES));
   // An explicit mapping from the review screen wins over our guess; '' / null means "ignore this column".
-  const header = rows[0]!.map((h) => { const m = b.mapping?.[h.trim()]; if (m !== undefined) return m && FIELDS.has(m) ? m : null; return HEADER_ALIASES[h.trim().toLowerCase()] ?? null; });
-  if (!header.some((h) => h === 'phone' || h === 'name' || h === 'first_name' || h === 'email')) throw bad('We could not find a name, phone or email column. Check the header row.');
+  const header = rows[0]!.map((h) => { const m = b.mapping?.[h.trim()]; if (m !== undefined) return m && FIELDS.has(m) ? m : null; return HEADER_ALIASES[normHeader(h)] ?? null; });
+  // On a preview we always continue, so the reviewer can map columns by hand; an actual import needs something to identify people by.
+  if (!b.dry_run && !header.some((h) => h === 'phone' || h === 'name' || h === 'first_name' || h === 'company' || h === 'email')) throw bad('Choose which column holds the name, phone or email.');
   const [existing, cats] = await Promise.all([
     c.env.DB.prepare('SELECT phone FROM contractors WHERE org_id = ? AND archived_at IS NULL AND phone IS NOT NULL').bind(o.id).all<{ phone: string }>(),
     c.env.DB.prepare('SELECT id, name FROM categories WHERE org_id = ? AND archived_at IS NULL').bind(o.id).all<{ id: string; name: string }>(),
@@ -179,7 +185,7 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     header.forEach((h, idx) => { if (h && cells[idx]?.trim()) rec[h] = rec[h] ? `${rec[h]}, ${cells[idx]!.trim()}` : cells[idx]!.trim(); });
     if (rec.name && !rec.first_name) { const parts = rec.name.split(/\s+/); rec.first_name = parts[0] ?? ''; rec.last_name = parts.slice(1).join(' '); }
     const name = `${rec.first_name ?? ''} ${rec.last_name ?? ''}`.trim() || rec.company || '';
-    const rowNo = i + 2;
+    const rowNo = lineOf[i + 1] ?? i + 2;
     if (!name) return void report.push({ row: rowNo, status: 'skip', reason: 'No name or company', name: '' });
     const phone = rec.phone ? normalizePhone(rec.phone) : null;
     if (rec.phone && !phone) return void report.push({ row: rowNo, status: 'skip', reason: `Invalid phone number "${rec.phone}"`, name });
@@ -193,8 +199,14 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     const ins = /^(y|yes|true|insured)$/i.test(rec.insurance_status ?? '') || expires ? 'insured' : /^(n|no|false)$/i.test(rec.insurance_status ?? '') ? 'not_insured' : 'unknown';
     stmts.push(c.env.DB.prepare(`INSERT INTO contractors (id, org_id, first_name, last_name, company, phone, email, specialties, service_areas, notes, license_info, insurance_status, insurance_expires_on, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(id, o.id, (rec.first_name ?? '').slice(0, 80), (rec.last_name ?? '').slice(0, 80), (rec.company ?? '').slice(0, 120), phone, rec.email?.toLowerCase() ?? null, (rec.specialties ?? '').slice(0, 500), csvList(rec.service_areas).join(', ').slice(0, 500), (rec.notes ?? '').slice(0, 4000), (rec.license_info ?? '').slice(0, 300), ins, expires, t, t));
-    for (const raw of (rec.categories ?? '').split(/[;,|]/).map((x) => x.trim()).filter(Boolean)) {
+    for (const raw of (rec.categories ?? '').split(/[;,|/&]| and /i).map((x) => x.trim()).filter(Boolean)) {
       let cid = catByName.get(raw.toLowerCase());
+      if (!cid) {
+        // "Staging" → "Home staging", "Plumber" → "Plumbing": use an existing category when exactly one clearly matches.
+        const stem = raw.toLowerCase().replace(/(ing|er|ers|s)$/, '');
+        const near = [...catByName.keys()].filter((k) => stem.length >= 4 && k.split(/\s+/).some((w) => w.replace(/(ing|er|ers|s)$/, '') === stem));
+        if (near.length === 1) cid = catByName.get(near[0]!);
+      }
       if (!cid && b.create_categories) {
         cid = newId('cat');
         catByName.set(raw.toLowerCase(), cid);
@@ -330,21 +342,30 @@ contractors.post('/:id/archive', requireCap('contractors.write'), async (c) => {
 contractors.post('/:id/consent', requireCap('contractors.write'), async (c) => {
   const o = c.get('org'), id = c.req.param('id');
   const cur = await loadContractor(c.env, o, id);
-  const b = await body(c, z.object({ status: z.enum(['granted', 'revoked']), attestation: optStr(500) }));
+  const b = await body(c, z.object({ status: z.enum(['granted', 'revoked']), attestation: optStr(500), consent_date: date.optional() }));
+  // Vouching for someone's consent is a compliance decision: owners and admins only. Anyone who can edit contractors may withdraw it.
+  if (b.status === 'granted') assertCap(c, 'org.manage');
   const t = Date.now();
   if (b.status === 'granted') {
     if (!cur.phone) throw bad('Add a mobile number first.');
     if (!b.attestation || b.attestation.length < 10) throw bad('Describe how and when this contractor gave consent (for example: "Signed paper consent form on file, 3 Dec 2026").');
     const stopped = await c.env.DB.prepare('SELECT 1 FROM sms_suppressions WHERE phone = ? AND sender_key = ?').bind(cur.phone, senderKey(o)).first();
+    if (!b.consent_date || b.consent_date > localDate(t + 86400_000, o.timezone)) throw bad('Enter the date they gave consent (it cannot be in the future).');
     if (stopped) throw conflict('This number replied STOP. Only the contractor can opt back in, by texting START or using their onboarding link.', 'opted_out');
   }
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO sms_consents (id, org_id, contractor_id, phone, status, source, language_version, consent_text, recorded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .bind(newId('con'), o.id, id, (cur.phone as string) ?? '', b.status, b.status === 'granted' ? 'staff_attested' : 'staff_revoked', b.status === 'granted' ? CONSENT_VERSION : null, b.attestation ?? null, c.get('user').id, t),
+      // No wording version: the contractor did not see ours. The record is the staff member's own statement.
+      .bind(newId('con'), o.id, id, (cur.phone as string) ?? '', b.status, b.status === 'granted' ? 'staff_attested' : 'staff_revoked', null, b.status === 'granted' ? `Staff attestation by ${c.get('user').name} — consent given on ${b.consent_date}: ${b.attestation}` : b.attestation ?? null, c.get('user').id, t),
     c.env.DB.prepare('UPDATE contractors SET sms_consent = ?, updated_at = ? WHERE id = ? AND org_id = ?').bind(b.status, t, id, o.id),
     activityStmt(c.env, { orgId: o.id, contractorId: id, actorType: 'user', actorId: c.get('user').id, action: `consent.${b.status}`, summary: b.status === 'granted' ? 'SMS consent recorded by staff (attested)' : 'SMS consent revoked by staff', at: t }),
   ]);
   await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: `consent.staff_${b.status}`, target: id });
+  if (b.status === 'granted' && cur.sms_consent !== 'granted') {
+    const q = optInConfirmStmt(c.env, o, id, cur.phone as string);   // they hear about it straight away, with how to stop
+    await q.stmt.run();
+    await enqueue(c.env, c.executionCtx, [q.id]);
+  }
   return c.json({ ok: true });
 });
 
