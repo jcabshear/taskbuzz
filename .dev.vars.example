@@ -1,0 +1,17 @@
+# Copy to .dev.vars for local development. Never commit real values.
+# Production/dev secrets are set with `wrangler secret put <NAME> --env <env>`.
+
+# Required in every deployed environment (32+ random bytes, base64). Used to derive HMAC keys.
+APP_SECRET=local-dev-secret-change-me
+
+# Twilio (only read when SMS_PROVIDER=twilio)
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_MESSAGING_SERVICE_SID=
+
+# Cloudflare Turnstile (optional locally; when unset the check is skipped outside production)
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+
+# Comma separated emails that are granted platform-administrator on signup/login
+PLATFORM_ADMIN_EMAILS=

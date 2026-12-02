@@ -1,0 +1,75 @@
+// TaskBuzz 2.0 — one Worker serves the API, webhooks, queue consumer, cron and the SPA assets.
+// The top-level block is the LOCAL development configuration (vite dev / tests).
+// `dev` and `production` are separate deployed environments with their own D1, R2 and Queue.
+// Replace the REPLACE_WITH_* ids after running the provisioning steps in DEPLOYMENT.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "taskbuzz",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "taskbuzz-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "taskbuzz-files-local" }],
+  "queues": {
+    "producers": [{ "binding": "SMS_QUEUE", "queue": "taskbuzz-sms-local" }],
+    "consumers": [{ "queue": "taskbuzz-sms-local", "max_batch_size": 10, "max_batch_timeout": 2, "max_retries": 3 }]
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": {
+    "APP_ENV": "local",
+    "APP_URL": "http://localhost:5173",
+    "SMS_PROVIDER": "mock",
+    "EMAIL_PROVIDER": "log"
+  },
+  "env": {
+    "dev": {
+      "name": "taskbuzz-dev",
+      "workers_dev": true,
+      "d1_databases": [
+        { "binding": "DB", "database_name": "taskbuzz-dev", "database_id": "REPLACE_WITH_DEV_D1_ID", "migrations_dir": "migrations" }
+      ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "taskbuzz-files-dev" }],
+      "queues": {
+        "producers": [{ "binding": "SMS_QUEUE", "queue": "taskbuzz-sms-dev" }],
+        "consumers": [{ "queue": "taskbuzz-sms-dev", "max_batch_size": 10, "max_batch_timeout": 2, "max_retries": 3, "dead_letter_queue": "taskbuzz-sms-dev-dlq" }]
+      },
+      "triggers": { "crons": ["* * * * *"] },
+      "vars": {
+        "APP_ENV": "dev",
+        "APP_URL": "https://taskbuzz-dev.REPLACE_WITH_SUBDOMAIN.workers.dev",
+        "SMS_PROVIDER": "mock",
+        "EMAIL_PROVIDER": "log"
+      }
+    },
+    "production": {
+      "name": "taskbuzz",
+      "workers_dev": false,
+      "routes": [{ "pattern": "taskbuzz.app", "custom_domain": true }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "taskbuzz-prod", "database_id": "REPLACE_WITH_PROD_D1_ID", "migrations_dir": "migrations" }
+      ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "taskbuzz-files-prod" }],
+      "queues": {
+        "producers": [{ "binding": "SMS_QUEUE", "queue": "taskbuzz-sms-prod" }],
+        "consumers": [{ "queue": "taskbuzz-sms-prod", "max_batch_size": 10, "max_batch_timeout": 2, "max_retries": 3, "dead_letter_queue": "taskbuzz-sms-prod-dlq" }]
+      },
+      "triggers": { "crons": ["* * * * *"] },
+      "vars": {
+        "APP_ENV": "production",
+        "APP_URL": "https://taskbuzz.app",
+        // Stays "mock" until A2P 10DLC registration is approved — see SECURITY.md "Go-live gate".
+        "SMS_PROVIDER": "mock",
+        "EMAIL_PROVIDER": "log"
+      }
+    }
+  }
+}
