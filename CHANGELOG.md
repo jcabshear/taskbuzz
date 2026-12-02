@@ -77,6 +77,12 @@ A regression pass confirmed 17 of the 18 first-round problems fixed (the 18th pa
 - Contractor side: confirmation texts include the office number when set; a contractor not chosen on a "we'll choose" job sees wording that fits; "You gave up this job" state; pending quotes listed under "Your jobs"; personal onboarding links pre-tick the categories the business chose; consent text scales with enlarged text.
 - Smaller: "I'll choose" defaults to one contractor; a single accepted-quote figure only when one contractor is needed; "Quote requested" wording; other-year dates show the year in lists; "Invalid Date" on empty insurance expiry; responsible-person default.
 
+### Preferred contractors (2 Dec 2026)
+- A star marks a contractor as preferred: toggle it in the directory or on the profile, filter and sort by it, set or clear it in bulk, import it from a "Preferred?" column and see it in the export. Migration `0003_preferred_contractors.sql`.
+- New "Who hears first?" choice when sending a job: everyone at once; **preferred contractors first**, then the rest of the same selection after a wait; or the selection first, then the whole network. If someone accepts during the wait, nobody else is texted. This replaces the earlier "priority distribution" checkbox, whose only option was to widen to everyone.
+- Consent rules are unchanged: a preferred contractor without consent, or who opted out, is still never texted.
+- Text messages no longer leave a blank line when a field such as the city is empty.
+
 ### Not included
 - Real SMS sending is disabled pending registration and review (SECURITY.md).
 - Subscription billing (pending pricing).

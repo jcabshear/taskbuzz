@@ -12,7 +12,7 @@ const SAMPLE = 'First Name,Last Name,Company,Mobile,Email,Categories,Service Are
 interface ImportResult { dry_run: boolean; created: number; skipped: number; new_categories: string[]; rows: { row: number; reason?: string; name: string }[]; columns_recognized: string[]; columns_ignored?: string[]; columns?: { header: string; field: string | null; sample: string }[] }
 
 const IMPORT_FIELDS: [string, string][] = [['name', 'Full name'], ['first_name', 'First name'], ['last_name', 'Last name'], ['company', 'Company'], ['phone', 'Mobile phone'], ['email', 'Email'],
-  ['categories', 'Categories / trades'], ['specialties', 'Specialties'], ['service_areas', 'Service areas / ZIP'], ['insurance_status', 'Insured (yes/no)'], ['insurance_expires_on', 'Insurance expiry date'], ['license_info', 'License'], ['notes', 'Notes']];
+  ['categories', 'Categories / trades'], ['specialties', 'Specialties'], ['service_areas', 'Service areas / ZIP'], ['insurance_status', 'Insured (yes/no)'], ['insurance_expires_on', 'Insurance expiry date'], ['license_info', 'License'], ['is_preferred', 'Preferred (yes / no)'], ['notes', 'Notes']];
 
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();

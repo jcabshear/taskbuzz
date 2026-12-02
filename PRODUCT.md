@@ -52,7 +52,7 @@ organizations and switch between them.
 | I'll choose (manual) | Contractors express interest or send a quote; staff selects one |
 | Multiple contractors | Stays open (partially filled) until N positions are filled |
 | Direct offer | One named contractor accepts or declines |
-| Priority distribution (option) | Preferred recipients first; if still unfilled after N minutes, all eligible contractors |
+| Who hears first (option) | Everyone at once; or preferred (starred) contractors first, then the rest of the same selection after N minutes; or the selection first, then the whole network |
 
 ## Status of each area
 

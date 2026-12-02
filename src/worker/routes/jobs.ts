@@ -16,7 +16,7 @@ jobs.use('*', requireOrg);
 const recipientSpec = z.object({
   type: z.enum(['all', 'categories', 'contractors', 'group']),
   category_ids: idList.optional(), contractor_ids: idList.optional(), group_id: z.string().max(40).optional(),
-  service_area: z.string().trim().max(80).optional(), only_available: z.boolean().optional(),
+  service_area: z.string().trim().max(80).optional(), only_available: z.boolean().optional(), preferred_only: z.boolean().optional(),
 });
 export const jobFields = z.object({
   title: z.string().trim().min(1, 'is required').max(120), reference: str(80),

@@ -260,7 +260,7 @@ export default function JobDetail() {
               <Row icon={MapPin} label="Where">{[j.address_line, j.city, j.region, j.postal_code].filter(Boolean).join(', ') || '—'}</Row>
               {j.access_instructions && <Row icon={KeyRound} label="Access (assigned contractor only)">{j.access_instructions}</Row>}
               <Row icon={CircleDollarSign} label="Compensation">{formatComp(j.comp_type, j.comp_amount_cents)}</Row>
-              <Row icon={Users} label="Distribution">{JOB_MODE_LABELS[j.mode as keyof typeof JOB_MODE_LABELS]}{j.positions_needed > 1 ? ` · ${j.positions_needed} needed` : ''}{j.priority ? ` · then everyone who can be texted after ${j.priority.delay_minutes} min` : ''}</Row>
+              <Row icon={Users} label="Distribution">{JOB_MODE_LABELS[j.mode as keyof typeof JOB_MODE_LABELS]}{j.positions_needed > 1 ? ` · ${j.positions_needed} needed` : ''}{j.priority ? (j.recipient_spec?.preferred_only ? ` · preferred contractors first, the rest of the selection after ${j.priority.delay_minutes} min` : ` · then everyone who can be texted after ${j.priority.delay_minutes} min`) : ''}</Row>
               {j.response_deadline_at && <Row icon={AlarmClock} label="Respond by">{formatDateTime(j.response_deadline_at)}</Row>}
               {j.categories.length > 0 && <div className="flex flex-wrap gap-1.5 py-2.5">{j.categories.map((c: any) => <Badge key={c.id}>{c.name}</Badge>)}</div>}
               <Row icon={History} label="Responsible">{j.assignee?.name ?? '—'}{j.published_at ? <span className="block text-xs text-muted">Sent {formatDateTime(j.published_at)}</span> : null}</Row>

@@ -137,7 +137,7 @@ test('typing fast after starting a job never creates duplicates or sends the wro
   await title.pressSequentially('Gutter cle', { delay: 90 });          // autosave fires mid-typing
   await page.waitForTimeout(900);
   await title.pressSequentially('aning at 12 Oak St', { delay: 20 });
-  await page.getByRole('radio', { name: 'Everyone' }).click();
+  await page.getByRole('radiogroup', { name: 'Recipients' }).getByRole('radio', { name: 'Everyone' }).click();
   await page.getByRole('button', { name: 'Send to 1 contractor' }).click();
   await page.waitForURL(/\/app\/jobs\/job_/);
   const all = await api(page, 'GET', '/jobs?status=');
@@ -158,4 +158,42 @@ test('leaving the composer right after typing keeps the draft and it is easy to 
   await expect(page.getByText(/You have 1 unsent draft/)).toBeVisible();
   await page.getByRole('button', { name: 'View drafts' }).click();
   await expect(page.getByText('Half-finished job')).toBeVisible();
+});
+
+test('preferred contractors: star them, then send a job to preferred first', async ({ page }) => {
+  await signUp(page);
+  const cats = await api(page, 'GET', '/categories');
+  const cleaning = cats.find((c: any) => c.name === 'House cleaning').id;
+  await addConsentingContractor(page, 'Stella', 'Starr', [cleaning]);
+  await addConsentingContractor(page, 'Paul', 'Plain', [cleaning]);
+  await addConsentingContractor(page, 'Pia', 'Plain', [cleaning]);
+
+  // star one in the directory, then filter to preferred
+  await page.goto('/app/contractors');
+  await page.getByRole('switch', { name: 'Stella Starr is preferred' }).click();
+  await expect(page.getByRole('switch', { name: 'Stella Starr is preferred' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Preferred', exact: true }).click();
+  await expect(page.getByText('Stella Starr').first()).toBeVisible();
+  await expect(page.getByText('Paul Plain')).toHaveCount(0);
+
+  // send preferred first
+  await page.goto('/app/jobs/new');
+  await page.getByLabel('Job title').fill('Preferred-first clean');
+  await page.getByRole('group', { name: 'Service category' }).getByRole('button', { name: 'House cleaning' }).click();
+  await expect(page.getByRole('button', { name: 'Send to 3 contractors' })).toBeEnabled({ timeout: 15_000 });
+  await page.getByRole('radio', { name: /My preferred contractors first/ }).check();
+  const send = page.getByRole('button', { name: 'Send to 1 contractor' });
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByText(/rest of the selection is texted after 30 minutes/)).toBeVisible();
+  await send.click();
+  await page.waitForURL(/\/app\/jobs\/job_/);
+  let links = await smsLinks(page);
+  expect(links.map((l) => l.contractor_name)).toEqual(['Stella Starr']);
+  await expect(page.getByText(/preferred contractors first, the rest of the selection after 30 min/)).toBeVisible();
+
+  // nobody accepts: once the wait is over, the rest of the category (and only them) is texted
+  const jobId = page.url().split('/jobs/')[1]!.split('?')[0];
+  const detail = await api(page, 'GET', `/jobs/${jobId}`);
+  expect(detail.priority).toMatchObject({ delay_minutes: 30, spec: { type: 'categories' } });
+  expect(detail.recipient_spec.preferred_only).toBe(true);
 });

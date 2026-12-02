@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, EyeOff, Lock, Paperclip, Send, Trash2, Zap } from 'lucide-react';
+import { ChevronDown, EyeOff, Lock, Paperclip, Send, Trash2, Zap, Star } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { COMP_LABELS, JOB_MODE_HELP, JOB_MODE_LABELS, SCHEDULE_LABELS, type CompType, type JobMode, type ScheduleType } from '../../../shared/constants';
@@ -22,7 +22,7 @@ const EMPTY: Form = {
 };
 const toLocalInput = (ms: number | null) => { if (!ms) return ''; const d = new Date(ms - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
 
-function payload(f: Form, spec: Spec, priority: { on: boolean; minutes: number }) {
+function payload(f: Form, spec: Spec, priority: { delay_minutes: number; spec: Spec } | null) {
   return {
     title: f.title, reference: f.reference, description: f.description, address_line: f.address_line, city: f.city, region: f.region, postal_code: f.postal_code, access_instructions: f.access_instructions,
     special_instructions: f.special_instructions, required_specialties: f.required_specialties, internal_notes: f.internal_notes, schedule_type: f.schedule_type,
@@ -31,7 +31,7 @@ function payload(f: Form, spec: Spec, priority: { on: boolean; minutes: number }
     comp_amount_cents: f.comp_amount && (f.comp_type === 'fixed' || f.comp_type === 'hourly') ? Math.round(Number(f.comp_amount) * 100) : null,
     urgency: f.urgency, mode: f.mode, positions_needed: f.mode === 'multiple' || f.mode === 'manual' ? Math.max(1, f.positions_needed) : 1, allow_backups: f.allow_backups,
     response_deadline_at: f.response_deadline ? new Date(f.response_deadline).getTime() : null, assigned_user_id: f.assigned_user_id || undefined, category_ids: f.category_ids,
-    recipient_spec: spec, priority: priority.on && spec.type !== 'all' ? { delay_minutes: priority.minutes, spec: { type: 'all' as const } } : null,
+    recipient_spec: spec, priority,
   };
 }
 
@@ -59,7 +59,10 @@ export default function JobComposer() {
   const [f, setF] = useState<Form>({ ...EMPTY, title: sp.get('title') ?? '' });
   const [spec, setSpec] = useState<Spec>({ type: 'categories', category_ids: [] });
   const [specTouched, setSpecTouched] = useState(false);
-  const [priority, setPriority] = useState({ on: false, minutes: 30 });
+  // together = everyone selected at once; preferred_first = starred contractors in the selection, then the rest of it;
+  // widen_all = the selection first, then everyone in the network.
+  const [order, setOrder] = useState<'together' | 'preferred_first' | 'widen_all'>('together');
+  const [minutes, setMinutes] = useState(30);
   const [ignoreQuiet, setIgnoreQuiet] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(editId ?? null);
   const [savedKey, setSavedKey] = useState('');
@@ -84,8 +87,8 @@ export default function JobComposer() {
       comp_type: j.comp_type, comp_amount: j.comp_amount_cents != null ? String(j.comp_amount_cents / 100) : '', urgency: j.urgency, mode: j.mode, positions_needed: j.positions_needed,
       allow_backups: !!j.allow_backups, response_deadline: toLocalInput(j.response_deadline_at), assigned_user_id: j.assigned_user_id && j.assigned_user_id !== me?.user?.id ? j.assigned_user_id : '', category_ids: j.categories.map((c: any) => c.id),
     });
-    if (j.recipient_spec?.type) { setSpec(j.recipient_spec); setSpecTouched(true); }
-    if (j.priority) setPriority({ on: true, minutes: j.priority.delay_minutes });
+    if (j.recipient_spec?.type) { const { preferred_only: _p, ...base } = j.recipient_spec; setSpec(base); setSpecTouched(true); }
+    if (j.priority) { setMinutes(j.priority.delay_minutes); setOrder(j.recipient_spec?.preferred_only ? 'preferred_first' : 'widen_all'); }
     setLoaded(true);
   }, [existing.data, loaded]);
 
@@ -114,7 +117,11 @@ export default function JobComposer() {
   }, [f.mode, f.category_ids, spec, specTouched]);
 
   const isDraft = !editId || existing.data?.status === 'draft';
-  const body = useMemo(() => payload(f, effectiveSpec, priority), [f, effectiveSpec, priority]);
+  const staged = f.mode === 'direct' ? 'together' : order === 'widen_all' && effectiveSpec.type === 'all' ? 'together' : order;
+  // What is actually sent first, and what (if anything) follows.
+  const sendSpec: Spec = useMemo(() => (staged === 'preferred_first' ? { ...effectiveSpec, preferred_only: true } : effectiveSpec), [staged, effectiveSpec]);
+  const priority = useMemo(() => (staged === 'preferred_first' ? { delay_minutes: minutes, spec: effectiveSpec } : staged === 'widen_all' ? { delay_minutes: minutes, spec: { type: 'all' as const } } : null), [staged, minutes, effectiveSpec]);
+  const body = useMemo(() => payload(f, sendSpec, priority), [f, sendSpec, priority]);
   const key = JSON.stringify(body);
   const debouncedKey = useDebounced(key, 700);
   const saving = useRef<Promise<string> | null>(null);
@@ -158,7 +165,7 @@ export default function JobComposer() {
   const specReady = effectiveSpec.type === 'all' || (effectiveSpec.type === 'categories' && !!effectiveSpec.category_ids?.length) || (effectiveSpec.type === 'contractors' && !!effectiveSpec.contractor_ids?.length) || (effectiveSpec.type === 'group' && !!effectiveSpec.group_id);
   const preview = useQuery({
     queryKey: ['preview', draftId, savedKey],
-    queryFn: () => api.post<Preview>(`/jobs/${draftId}/preview`, { spec: effectiveSpec }),
+    queryFn: () => api.post<Preview>(`/jobs/${draftId}/preview`, { spec: sendSpec }),
     enabled: !!draftId && isDraft && savedKey === key && specReady,
     placeholderData: (prev) => prev,
   });
@@ -170,7 +177,7 @@ export default function JobComposer() {
     onError: (e) => toast(errorMessage(e), 'error'),
   });
   const send = useMutation({
-    mutationFn: async () => { const id = await save(); const res = await api.post(`/jobs/${id}/publish`, { spec: effectiveSpec, ignore_quiet_hours: ignoreQuiet }); return { id, ...res }; },
+    mutationFn: async () => { const id = await save(); const res = await api.post(`/jobs/${id}/publish`, { spec: sendSpec, ignore_quiet_hours: ignoreQuiet }); return { id, ...res }; },
     onSuccess: (r: any) => { qc.invalidateQueries(); nav(`/app/jobs/${r.id}?sent=${r.recipients}${r.deferred_until ? `&deferred=${r.deferred_until}` : ''}`, { replace: true }); },
   });
 
@@ -315,11 +322,23 @@ export default function JobComposer() {
               <div className="mt-3">
                 <RecipientPicker single={f.mode === 'direct'} spec={f.mode === 'direct' ? { type: 'contractors', contractor_ids: spec.contractor_ids } : effectiveSpec} onChange={(s) => { setSpec(s); setSpecTouched(true); }} />
               </div>
-              {f.mode !== 'direct' && effectiveSpec.type !== 'all' && (
-                <div className="mt-4 rounded-lg bg-line-soft p-3">
-                  <Checkbox checked={priority.on} onChange={(e) => setPriority((s) => ({ ...s, on: e.target.checked }))} label="Priority distribution"
-                    description={<>The people chosen above get it first. If nobody has taken it after <input type="number" min={5} max={10080} aria-label="Minutes to wait" value={priority.minutes} onChange={(e) => setPriority((s) => ({ ...s, minutes: Math.max(5, Number(e.target.value) || 30) }))} className="mx-0.5 h-8 w-20 rounded border border-line bg-surface px-1.5 text-center text-sm text-ink" /> minutes, it is also sent to <strong className="font-semibold text-ink">everyone in your network who can be texted — every category</strong>. Leave this off to keep the job with the people you chose.</>} />
-                </div>
+              {f.mode !== 'direct' && (
+                <fieldset className="mt-5">
+                  <legend className="text-sm font-semibold">Who hears first?</legend>
+                  <div className="mt-2 space-y-2">
+                    {([['together', 'Everyone selected, at the same time', 'The simplest and fastest way to fill a job.'],
+                       ['preferred_first', 'My preferred contractors first', 'Starred contractors in this selection are texted first. If nobody takes it in time, the rest of this same selection is texted. Nobody outside it.'],
+                       ...(effectiveSpec.type !== 'all' ? [['widen_all', 'This selection first, then my whole network', 'If nobody takes it in time, it is also sent to everyone who can be texted — every category.']] : [])] as [typeof order, string, string][]).map(([v, label, help]) => (
+                      <label key={v} className={cx('flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors', staged === v ? 'border-ink bg-honey-50' : 'border-line hover:border-faint')}>
+                        <input type="radio" name="order" className="mt-0.5 size-4 accent-ink" checked={staged === v} onChange={() => setOrder(v)} />
+                        <span className="min-w-0"><span className="flex items-center gap-1.5 text-sm font-medium">{v === 'preferred_first' && <Star className="size-3.5 fill-honey-400 text-honey-500" aria-hidden />}{label}</span><span className="block text-[13px] text-muted">{help}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                  {staged !== 'together' && (
+                    <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-soft"><label htmlFor="wait-min">Wait</label><input id="wait-min" type="number" min={5} max={10080} value={minutes} onChange={(e) => setMinutes(Math.max(5, Math.min(10080, Number(e.target.value) || 30)))} className="h-9 w-20 rounded-md border border-line bg-surface px-2 text-center text-sm text-ink" /><span>minutes before texting the next group. If someone accepts sooner, nobody else is texted.</span></p>
+                  )}
+                </fieldset>
               )}
             </Card>
           )}
@@ -342,7 +361,9 @@ export default function JobComposer() {
                 {send.error && <div className="mt-3"><ErrorNote error={send.error} /></div>}
                 {unverified && <p className="mt-3 text-[13px] text-honey-800">Confirm your email address to send jobs.</p>}
                 {canSend && needsAmount && <p className="mt-3 text-[13px] text-muted">No amount entered — contractors will see “To be discussed”.</p>}
-                {savedKey === key && preview.data && n === 0 && specReady && <p className="mt-3 text-[13px] text-danger">Nobody can be texted yet. Contractors need a mobile number and SMS consent.</p>}
+                {savedKey === key && preview.data && n === 0 && specReady && <p className="mt-3 text-[13px] text-danger">{staged === 'preferred_first' ? 'None of your preferred contractors in this selection can be texted. Star some contractors (Contractors → the star next to a name), or choose “Everyone selected”.' : 'Nobody can be texted yet. Contractors need a mobile number and SMS consent.'}</p>}
+                {canSend && staged === 'preferred_first' && <p className="mt-3 text-[13px] text-muted">These are your preferred contractors. The rest of the selection is texted after {minutes} minutes if the job is still open.</p>}
+                {canSend && staged === 'widen_all' && <p className="mt-3 text-[13px] text-muted">Your whole network is texted after {minutes} minutes if the job is still open.</p>}
                 <div className="mt-4 space-y-2">
                   <Button variant="primary" size="lg" block icon={Send} disabled={!canSend || !!unverified} loading={send.isPending} onClick={() => send.mutate()}>
                     {f.mode === 'direct' ? 'Send offer' : n > 0 && savedKey === key ? `Send to ${n} contractor${n === 1 ? '' : 's'}` : 'Send job'}

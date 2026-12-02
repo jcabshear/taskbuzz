@@ -19,7 +19,7 @@ const contractorFields = z.object({
   availability: z.enum(['available', 'unavailable']), availability_note: str(200),
   preferred_contact: z.enum(['sms', 'email', 'phone']), notes: str(4000),
   insurance_status: z.enum(['unknown', 'insured', 'not_insured', 'expired']), insurance_expires_on: date.nullable().or(z.literal('')),
-  license_info: str(300), is_active: z.boolean(),
+  license_info: str(300), is_active: z.boolean(), is_preferred: z.boolean(),
   category_ids: idList,
 }).partial();
 
@@ -61,6 +61,7 @@ contractors.get('/', async (c) => {
   if (avail === 'available' || avail === 'unavailable') where.push(`c.availability = ${add(avail)}`);
   const area = c.req.query('area')?.trim();
   if (area) where.push(`c.service_areas LIKE ${add(`%${escapeLike(area)}%`)} ESCAPE '\\'`);
+  if (c.req.query('preferred') === '1') where.push('c.is_preferred = 1');
   const ins = c.req.query('insurance');
   if (ins === 'expiring') where.push(`c.insurance_expires_on IS NOT NULL AND c.insurance_expires_on <= ${add(localDate(Date.now() + 30 * 86400_000, o.timezone))}`);
   else if (ins) where.push(`c.insurance_status = ${add(ins)}`);
@@ -70,12 +71,12 @@ contractors.get('/', async (c) => {
     where.push('c.archived_at IS NULL');
     if (status) where.push(`${STATUS_SQL} = ${add(status)}`);
   }
-  const sort = { name: 'c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE', recent: 'c.created_at DESC', activity: 'c.last_active_at DESC NULLS LAST', performance: 'accepted DESC, invited DESC' }[c.req.query('sort') ?? 'name'] ?? 'c.first_name COLLATE NOCASE';
+  const sort = { name: 'c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE', recent: 'c.created_at DESC', activity: 'c.last_active_at DESC NULLS LAST', performance: 'accepted DESC, invited DESC', preferred: 'c.is_preferred DESC, c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE' }[c.req.query('sort') ?? 'name'] ?? 'c.first_name COLLATE NOCASE';
   const sql = `FROM contractors c WHERE ${where.join(' AND ')}`;
   const [rows, total] = await Promise.all([
     c.env.DB.prepare(
       `SELECT c.id, c.first_name, c.last_name, c.company, c.phone, c.email, c.service_areas, c.availability, c.insurance_status, c.insurance_expires_on,
-              c.onboarding_status, c.sms_consent, c.is_active, c.archived_at, c.last_active_at, c.created_at, ${STATUS_SQL} AS status,
+              c.onboarding_status, c.sms_consent, c.is_active, c.is_preferred, c.archived_at, c.last_active_at, c.created_at, ${STATUS_SQL} AS status,
               (SELECT json_group_array(json_object('id', k.id, 'name', k.name)) FROM contractor_categories cc JOIN categories k ON k.id = cc.category_id WHERE cc.contractor_id = c.id AND k.archived_at IS NULL) AS categories,
               (SELECT COUNT(*) FROM job_recipients r WHERE r.contractor_id = c.id AND r.wave > 0) AS invited,
               (SELECT COUNT(*) FROM job_assignments a WHERE a.contractor_id = c.id AND a.status <> 'canceled') AS accepted
@@ -91,8 +92,8 @@ contractors.get('/export', requireCap('contractors.write'), async (c) => {
     `SELECT c.*, ${STATUS_SQL} AS status, (SELECT group_concat(k.name, '; ') FROM contractor_categories cc JOIN categories k ON k.id = cc.category_id WHERE cc.contractor_id = c.id) AS cats
      FROM contractors c WHERE c.org_id = ?1 ORDER BY c.first_name, c.last_name`).bind(o.id, senderKey(o)).all<Record<string, string | number | null>>();
   await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'contractors.exported', data: { count: rows.results.length } });
-  const header = ['First name', 'Last name', 'Company', 'Phone', 'Email', 'Categories', 'Specialties', 'Service areas', 'Availability', 'Status', 'SMS consent', 'Insurance', 'Insurance expires', 'License', 'Notes', 'Added'];
-  const csv = toCsv([header, ...rows.results.map((r) => [r.first_name, r.last_name, r.company, r.phone, r.email, r.cats, r.specialties, r.service_areas, r.availability, r.status, r.sms_consent, r.insurance_status, r.insurance_expires_on, r.license_info, r.notes, new Date(r.created_at as number).toISOString().slice(0, 10)])]);
+  const header = ['First name', 'Last name', 'Company', 'Phone', 'Email', 'Preferred', 'Categories', 'Specialties', 'Service areas', 'Availability', 'Status', 'SMS consent', 'Insurance', 'Insurance expires', 'License', 'Notes', 'Added'];
+  const csv = toCsv([header, ...rows.results.map((r) => [r.first_name, r.last_name, r.company, r.phone, r.email, r.is_preferred ? 'yes' : '', r.cats, r.specialties, r.service_areas, r.availability, r.status, r.sms_consent, r.insurance_status, r.insurance_expires_on, r.license_info, r.notes, new Date(r.created_at as number).toISOString().slice(0, 10)])]);
   return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="contractors-${new Date().toISOString().slice(0, 10)}.csv"`, 'cache-control': 'no-store' } });
 });
 
@@ -125,9 +126,9 @@ async function insertContractor(env: Env, org: OrgRow, userId: string | null, f:
     // sms_consent is always 'none' here: adding someone to the directory is never consent to text them.
     env.DB.prepare(
       `INSERT INTO contractors (id, org_id, first_name, last_name, company, phone, email, specialties, service_areas, availability, availability_note, preferred_contact, notes,
-         insurance_status, insurance_expires_on, license_info, is_active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+         insurance_status, insurance_expires_on, license_info, is_active, is_preferred, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(id, org.id, f.first_name ?? '', f.last_name ?? '', f.company ?? '', phone, f.email || null, f.specialties ?? '', normAreas(f.service_areas) ?? '', f.availability ?? 'available', f.availability_note ?? '',
-        f.preferred_contact ?? 'sms', f.notes ?? '', f.insurance_status ?? 'unknown', f.insurance_expires_on || null, f.license_info ?? '', f.is_active === false ? 0 : 1, t, t),
+        f.preferred_contact ?? 'sms', f.notes ?? '', f.insurance_status ?? 'unknown', f.insurance_expires_on || null, f.license_info ?? '', f.is_active === false ? 0 : 1, f.is_preferred ? 1 : 0, t, t),
     ...(await setCategories(env, org.id, id, f.category_ids ?? [])).slice(1),
     activityStmt(env, { orgId: org.id, contractorId: id, actorType: userId ? 'user' : 'system', actorId: userId, action: 'contractor.created', summary: `Added to the directory (${source})`, at: t }),
   ]);
@@ -148,6 +149,7 @@ const HEADER_ALIASES: Record<string, string> = {
   company: 'company', 'company name': 'company', business: 'company', phone: 'phone', 'phone number': 'phone', mobile: 'phone', cell: 'phone', email: 'email', 'email address': 'email',
   category: 'categories', categories: 'categories', 'service categories': 'categories', services: 'categories', trade: 'categories', specialties: 'specialties', specialty: 'specialties',
   'service areas': 'service_areas', 'service area': 'service_areas', areas: 'service_areas', area: 'service_areas', city: 'service_areas', notes: 'notes', note: 'notes',
+  preferred: 'is_preferred', 'preferred vendor': 'is_preferred', 'preferred contractor': 'is_preferred', favorite: 'is_preferred', favourite: 'is_preferred', star: 'is_preferred',
   license: 'license_info', 'license number': 'license_info', insurance: 'insurance_status', insured: 'insurance_status',
   zip: 'service_areas', 'zip code': 'service_areas', 'postal code': 'service_areas', zips: 'service_areas', county: 'service_areas', state: 'service_areas',
   'insurance expiry': 'insurance_expires_on', 'insurance expires': 'insurance_expires_on', 'insurance expiration': 'insurance_expires_on', 'policy expiry': 'insurance_expires_on',
@@ -197,8 +199,8 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     const id = newId('ctr');
     const expires = isoDate(rec.insurance_expires_on);
     const ins = /^(y|yes|true|insured)$/i.test(rec.insurance_status ?? '') || expires ? 'insured' : /^(n|no|false)$/i.test(rec.insurance_status ?? '') ? 'not_insured' : 'unknown';
-    stmts.push(c.env.DB.prepare(`INSERT INTO contractors (id, org_id, first_name, last_name, company, phone, email, specialties, service_areas, notes, license_info, insurance_status, insurance_expires_on, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(id, o.id, (rec.first_name ?? '').slice(0, 80), (rec.last_name ?? '').slice(0, 80), (rec.company ?? '').slice(0, 120), phone, rec.email?.toLowerCase() ?? null, (rec.specialties ?? '').slice(0, 500), csvList(rec.service_areas).join(', ').slice(0, 500), (rec.notes ?? '').slice(0, 4000), (rec.license_info ?? '').slice(0, 300), ins, expires, t, t));
+    stmts.push(c.env.DB.prepare(`INSERT INTO contractors (id, org_id, first_name, last_name, company, phone, email, specialties, service_areas, notes, license_info, insurance_status, insurance_expires_on, is_preferred, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id, o.id, (rec.first_name ?? '').slice(0, 80), (rec.last_name ?? '').slice(0, 80), (rec.company ?? '').slice(0, 120), phone, rec.email?.toLowerCase() ?? null, (rec.specialties ?? '').slice(0, 500), csvList(rec.service_areas).join(', ').slice(0, 500), (rec.notes ?? '').slice(0, 4000), (rec.license_info ?? '').slice(0, 300), ins, expires, /^(y|yes|true|x|1|preferred|\u2605|\*)$/i.test((rec.is_preferred ?? '').trim()) ? 1 : 0, t, t));
     for (const raw of (rec.categories ?? '').split(/[;,|/&]| and /i).map((x) => x.trim()).filter(Boolean)) {
       let cid = catByName.get(raw.toLowerCase());
       if (!cid) {
@@ -226,7 +228,7 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
 
 contractors.post('/bulk', requireCap('contractors.write'), async (c) => {
   const o = c.get('org');
-  const b = await body(c, z.object({ ids: idList.min(1).max(500), action: z.enum(['add_categories', 'remove_categories', 'archive', 'unarchive', 'set_available', 'set_unavailable']), category_ids: idList.optional() }));
+  const b = await body(c, z.object({ ids: idList.min(1).max(500), action: z.enum(['add_categories', 'remove_categories', 'archive', 'unarchive', 'set_available', 'set_unavailable', 'set_preferred', 'unset_preferred']), category_ids: idList.optional() }));
   const t = Date.now();
   const stmts: D1PreparedStatement[] = [];
   const ph = b.ids.map(() => '?').join(',');
@@ -240,7 +242,7 @@ contractors.post('/bulk', requireCap('contractors.write'), async (c) => {
       }
     }
   } else {
-    const set = { archive: 'archived_at = ?', unarchive: 'archived_at = NULL', set_available: `availability = 'available'`, set_unavailable: `availability = 'unavailable'` }[b.action];
+    const set = { archive: 'archived_at = ?', unarchive: 'archived_at = NULL', set_available: `availability = 'available'`, set_unavailable: `availability = 'unavailable'`, set_preferred: 'is_preferred = 1', unset_preferred: 'is_preferred = 0' }[b.action];
     if (b.action === 'unarchive') {
       // Restoring must not create two live contractors with one phone number.
       const clash = await c.env.DB.prepare(`SELECT 1 FROM contractors a JOIN contractors x ON x.org_id = a.org_id AND x.phone = a.phone AND x.archived_at IS NULL AND x.id <> a.id WHERE a.org_id = ? AND a.id IN (${ph})`).bind(o.id, ...b.ids).first();
@@ -310,7 +312,7 @@ contractors.patch('/:id', requireCap('contractors.write'), async (c) => {
   const cols: Record<string, unknown> = {
     first_name: b.first_name, last_name: b.last_name, company: b.company, email: b.email === undefined ? undefined : b.email || null, specialties: b.specialties, service_areas: normAreas(b.service_areas),
     availability: b.availability, availability_note: b.availability_note, preferred_contact: b.preferred_contact, notes: b.notes, insurance_status: b.insurance_status,
-    insurance_expires_on: b.insurance_expires_on === undefined ? undefined : b.insurance_expires_on || null, license_info: b.license_info, is_active: b.is_active === undefined ? undefined : b.is_active ? 1 : 0,
+    insurance_expires_on: b.insurance_expires_on === undefined ? undefined : b.insurance_expires_on || null, license_info: b.license_info, is_active: b.is_active === undefined ? undefined : b.is_active ? 1 : 0, is_preferred: b.is_preferred === undefined ? undefined : b.is_preferred ? 1 : 0,
     phone: b.phone === undefined ? undefined : phone,
   };
   const entries = Object.entries(cols).filter(([, v]) => v !== undefined);

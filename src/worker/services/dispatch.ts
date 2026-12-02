@@ -12,6 +12,8 @@ export interface RecipientSpec {
   group_id?: string;
   service_area?: string;
   only_available?: boolean;
+  /** Only contractors the business has marked as preferred. */
+  preferred_only?: boolean;
 }
 
 export interface JobRow {
@@ -38,6 +40,7 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
 /** Who would receive this job, and who is left out and why. Pure read; used by both preview and publish. */
 export async function resolveRecipients(env: Env, org: OrgRow, spec: RecipientSpec, opts: { jobId?: string } = {}) {
   const where = ['c.org_id = ?1', 'c.archived_at IS NULL'];
+  if (spec.preferred_only) where.push('c.is_preferred = 1');
   const binds: unknown[] = [org.id, senderKey(org)];
   const inList = (ids: string[]) => ids.map((id) => { binds.push(id); return `?${binds.length}`; }).join(',');
   if (spec.type === 'categories') {
@@ -86,7 +89,7 @@ async function template(env: Env, orgId: string, kind: string): Promise<string |
   return row?.body ?? null;
 }
 const fill = (tpl: string, vars: Record<string, string>) =>
-  tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k === 'link' ? m : vars[k] ?? '')).split('\n').map((l) => l.trimEnd()).filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== '')).join('\n');
+  tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k === 'link' ? m : vars[k] ?? '')).split('\n').map((l) => l.trimEnd()).filter((l) => l !== '').join('\n');   // a line whose value is empty (e.g. no city) is dropped, not left blank
 
 export const DEFAULT_JOB_TEMPLATE = `TaskBuzz: New job from {org}.\n{title}\n{when}\n{where}\nPay: {pay}\nDetails & respond: {link}\n${STOP_FOOTER}`;
 export const TEMPLATE_KINDS: Record<string, { label: string; default: string; vars: string[] }> = {

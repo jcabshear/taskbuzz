@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, CopyCheck, Download, FileUp, Link2, MoreHorizontal, Plus, Search, Tags, UserCheck, UserMinus, Users, X, Mail } from 'lucide-react';
+import { Archive, ArchiveRestore, CopyCheck, Download, FileUp, Link2, MoreHorizontal, Plus, Search, Tags, UserCheck, UserMinus, Users, X, Mail, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, errorMessage, qs } from '../../lib/api';
@@ -11,7 +11,16 @@ import { BulkCategoriesModal, DuplicatesModal, ImportModal, InviteLinksModal } f
 
 interface Row {
   id: string; first_name: string; last_name: string; company: string; phone: string | null; email: string | null; status: string; availability: string;
-  last_active_at: number | null; categories: { id: string; name: string }[]; invited: number; accepted: number; insurance_status: string; archived_at: number | null;
+  last_active_at: number | null; categories: { id: string; name: string }[]; invited: number; accepted: number; insurance_status: string; archived_at: number | null; is_preferred?: number;
+}
+/** Star toggle: marks a contractor as one of the business's preferred people. */
+function PrefStar({ on, name, onToggle, disabled }: { on: boolean; name: string; onToggle: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={`${name} is preferred`} title={on ? 'Preferred — click to remove' : 'Mark as preferred'} disabled={disabled} onClick={onToggle}
+      className="inline-flex size-9 items-center justify-center rounded-md transition-colors hover:bg-line-soft disabled:pointer-events-none">
+      <Star className={cx('size-[18px]', on ? 'fill-honey-400 text-honey-500' : disabled ? 'text-transparent' : 'text-line hover:text-faint')} aria-hidden />
+    </button>
+  );
 }
 const nameOf = (r: Row) => `${r.first_name} ${r.last_name}`.trim() || r.company || 'Unnamed';
 
@@ -38,8 +47,8 @@ export default function Contractors() {
   useEffect(() => { if (dq !== get('q')) setParam('q', dq); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (da !== get('area')) setParam('area', da); }, [da]); // eslint-disable-line react-hooks/exhaustive-deps
   const page = Number(get('page') || 1);
-  const params = { q: get('q'), category: get('category'), status: get('status'), availability: get('availability'), area: get('area'), insurance: get('insurance'), sort: get('sort'), page };
-  const filtered = !!(params.q || params.category || params.status || params.availability || params.area || params.insurance);
+  const params = { q: get('q'), category: get('category'), status: get('status'), availability: get('availability'), area: get('area'), insurance: get('insurance'), preferred: get('preferred'), sort: get('sort'), page };
+  const filtered = !!(params.q || params.category || params.status || params.availability || params.area || params.insurance || params.preferred);
   const archivedView = params.status === 'archived';
 
   const list = useQuery({ queryKey: ['contractors', params], queryFn: () => api.get<{ items: Row[]; total: number; page_size: number }>(`/contractors${qs(params)}`), placeholderData: (p) => p });
@@ -59,6 +68,7 @@ export default function Contractors() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['groups'] }); setModal(null); toast(`Group “${groupName.trim()}” saved — choose it under “Saved group” when sending a job`); },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
+  const star = useMutation({ mutationFn: (v: { id: string; on: boolean }) => api.patch(`/contractors/${v.id}`, { is_preferred: v.on }), onSuccess: () => qc.invalidateQueries({ queryKey: ['contractors'] }), onError: (e) => toast(errorMessage(e), 'error') });
   const bulkInvite = useMutation({
     mutationFn: async () => {
       const rows = (list.data?.items ?? []).filter((r: any) => sel.has(r.id));
@@ -73,7 +83,7 @@ export default function Contractors() {
     mutationFn: (action: string) => api.post('/contractors/bulk', { ids: [...sel], action }),
     onSuccess: (_d, action) => {
       qc.invalidateQueries({ queryKey: ['contractors'] }); qc.invalidateQueries({ queryKey: ['categories'] });
-      toast({ archive: 'Contractors archived', unarchive: 'Contractors restored', set_available: 'Marked available', set_unavailable: 'Marked unavailable' }[action] ?? 'Done');
+      toast({ archive: 'Contractors archived', unarchive: 'Contractors restored', set_available: 'Marked available', set_unavailable: 'Marked unavailable', set_preferred: 'Marked as preferred', unset_preferred: 'Preferred removed' }[action] ?? 'Done');
       setSel(new Set()); setModal(null);
     },
     onError: (e) => { toast(errorMessage(e), 'error'); setModal(null); },
@@ -106,9 +116,10 @@ export default function Contractors() {
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
               <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, company or phone" className="pl-9" />
             </label>
-            <div className="shrink-0 sm:w-48"><Select aria-label="Sort" value={params.sort} onChange={(e) => setParam('sort', e.target.value)}><option value="">Sort: Name</option><option value="recent">Sort: Recently added</option><option value="activity">Sort: Last active</option><option value="performance">Sort: Most accepted</option></Select></div>
+            <div className="shrink-0 sm:w-48"><Select aria-label="Sort" value={params.sort} onChange={(e) => setParam('sort', e.target.value)}><option value="">Sort: Name</option><option value="preferred">Sort: Preferred first</option><option value="recent">Sort: Recently added</option><option value="activity">Sort: Last active</option><option value="performance">Sort: Most accepted</option></Select></div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <button type="button" aria-pressed={params.preferred === '1'} onClick={() => setParam('preferred', params.preferred === '1' ? '' : '1')} className={cx('flex h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium shadow-xs transition-colors sm:h-9', params.preferred === '1' ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-soft hover:border-faint')}><Star className={cx('size-4', params.preferred === '1' ? 'fill-honey-400 text-honey-400' : 'text-muted')} aria-hidden />Preferred</button>
             <Select aria-label="Category" value={params.category} onChange={(e) => setParam('category', e.target.value)}><option value="">All categories</option>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
             <Select aria-label="Status" value={params.status} onChange={(e) => setParam('status', e.target.value)}><option value="">Any status</option>{Object.entries(CONTRACTOR_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
             <Select aria-label="Availability" value={params.availability} onChange={(e) => setParam('availability', e.target.value)}><option value="">Any availability</option><option value="available">Available</option><option value="unavailable">Unavailable</option></Select>
@@ -128,6 +139,8 @@ export default function Contractors() {
                       <MenuItem icon={Mail} onClick={() => { close(); bulkInvite.mutate(); }}>Email onboarding links</MenuItem>
                       <MenuItem icon={Tags} onClick={() => { close(); setGroupName(''); setModal('group'); }}>Save as a group</MenuItem>
                       <MenuItem icon={Tags} onClick={() => { close(); setModal('remove_categories'); }}>Remove categories</MenuItem>
+                      <MenuItem icon={Star} onClick={() => { close(); bulk.mutate('set_preferred'); }}>Mark as preferred</MenuItem>
+                      <MenuItem icon={Star} onClick={() => { close(); bulk.mutate('unset_preferred'); }}>Remove preferred</MenuItem>
                       <MenuItem icon={UserCheck} onClick={() => { close(); bulk.mutate('set_available'); }}>Mark available</MenuItem>
                       <MenuItem icon={UserMinus} onClick={() => { close(); bulk.mutate('set_unavailable'); }}>Mark unavailable</MenuItem>
                       <MenuItem icon={Archive} danger onClick={() => { close(); setModal('archive'); }}>Archive</MenuItem>
@@ -152,7 +165,7 @@ export default function Contractors() {
               <thead className="border-b border-line-soft text-xs text-muted">
                 <tr>
                   {write && <th className="w-10 py-2.5 pl-4"><input type="checkbox" className="size-4 accent-ink" aria-label="Select all on this page" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(items.map((r) => r.id)))} /></th>}
-                  <th className="px-3 py-2.5 font-medium">Contractor</th><th className="px-3 py-2.5 font-medium">Phone</th><th className="px-3 py-2.5 font-medium">Categories</th><th className="px-3 py-2.5 font-medium">Status</th>
+                  <th className="px-3 py-2.5 font-medium">Contractor</th><th className="w-10 px-1 py-2.5"><span className="sr-only">Preferred</span></th><th className="px-3 py-2.5 font-medium">Phone</th><th className="px-3 py-2.5 font-medium">Categories</th><th className="px-3 py-2.5 font-medium">Status</th>
                   <th className="px-3 py-2.5 font-medium" title="Jobs accepted out of opportunities received">Accepted</th><th className="px-3 py-2.5 pr-4 font-medium">Last active</th>
                 </tr>
               </thead>
@@ -161,6 +174,7 @@ export default function Contractors() {
                   <tr key={r.id} onClick={() => nav(`/app/contractors/${r.id}`)} className={cx('cursor-pointer transition-colors hover:bg-canvas', sel.has(r.id) && 'bg-honey-50/60')}>
                     {write && <td className="py-3 pl-4" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="size-4 accent-ink" aria-label={`Select ${nameOf(r)}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></td>}
                     <td className="px-3 py-3"><Link to={`/app/contractors/${r.id}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-3 text-ink no-underline"><Avatar name={nameOf(r)} size={34} /><span className="min-w-0"><span className="block truncate font-medium">{nameOf(r)}</span>{r.company && nameOf(r) !== r.company && <span className="block truncate text-[13px] text-muted">{r.company}</span>}</span></Link></td>
+                    <td className="w-10 px-1 py-3" onClick={(e) => e.stopPropagation()}><PrefStar on={!!r.is_preferred} name={nameOf(r)} disabled={!write} onToggle={() => star.mutate({ id: r.id, on: !r.is_preferred })} /></td>
                     <td className="tabular whitespace-nowrap px-3 py-3 text-ink-soft">{formatPhone(r.phone) || <span className="text-faint">—</span>}</td>
                     <td className="px-3 py-3"><Chips cats={r.categories} /></td>
                     <td className="px-3 py-3"><ContractorStatusBadge status={r.status} /></td>
@@ -177,7 +191,7 @@ export default function Contractors() {
               <li key={r.id} className={cx('flex items-start gap-3 px-3 py-3', sel.has(r.id) && 'bg-honey-50/60')}>
                 {write && <label className="-m-2 p-2"><input type="checkbox" className="mt-2 size-[18px] accent-ink" aria-label={`Select ${nameOf(r)}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></label>}
                 <Link to={`/app/contractors/${r.id}`} className="min-w-0 flex-1 text-ink no-underline">
-                  <span className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate font-medium">{nameOf(r)}</span><span className="block truncate text-[13px] text-muted">{[r.company && nameOf(r) !== r.company ? r.company : '', formatPhone(r.phone)].filter(Boolean).join(' · ') || 'No phone'}</span></span><ContractorStatusBadge status={r.status} /></span>
+                  <span className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="flex items-center gap-1 truncate font-medium">{nameOf(r)}{r.is_preferred ? <Star className="size-3.5 shrink-0 fill-honey-400 text-honey-500" aria-label="Preferred" /> : null}</span><span className="block truncate text-[13px] text-muted">{[r.company && nameOf(r) !== r.company ? r.company : '', formatPhone(r.phone)].filter(Boolean).join(' · ') || 'No phone'}</span></span><ContractorStatusBadge status={r.status} /></span>
                   {r.categories.length > 0 && <span className="mt-1.5 block"><Chips cats={r.categories} /></span>}
                 </Link>
               </li>

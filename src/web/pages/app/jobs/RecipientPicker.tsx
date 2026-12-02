@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Moon, Search, UserX } from 'lucide-react';
+import { ChevronDown, Moon, Search, Star, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { api, qs } from '../../../lib/api';
 import { usd } from '../../../lib/format';
 import { Avatar, Checkbox, ChipSelect, cx, Input, Segmented, Select, Skeleton, useDebounced } from '../../../ui';
 
-export interface Spec { type: 'all' | 'categories' | 'contractors' | 'group'; category_ids?: string[]; contractor_ids?: string[]; group_id?: string; service_area?: string; only_available?: boolean }
+export interface Spec { type: 'all' | 'categories' | 'contractors' | 'group'; category_ids?: string[]; contractor_ids?: string[]; group_id?: string; service_area?: string; only_available?: boolean; preferred_only?: boolean }
 export interface Preview {
   eligible: { id: string; name: string; company: string }[];
   excluded: { id: string; name: string; reason: string; reason_label: string }[];
@@ -56,7 +56,7 @@ export function RecipientPicker({ spec, onChange, single }: { spec: Spec; onChan
                   <label className={cx('flex min-h-12 items-center gap-3 px-3 py-2', on && 'bg-honey-50')}>
                     <input type={single ? 'radio' : 'checkbox'} name="pick" className="size-[18px] accent-ink" checked={on} onChange={() => set({ contractor_ids: single ? [c.id] : on ? picked.filter((x) => x !== c.id) : [...picked, c.id] })} />
                     <Avatar name={name} size={28} />
-                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{name}</span><span className="block truncate text-xs text-muted">{c.categories.map((k: any) => k.name).join(', ') || c.company || 'No categories'}</span></span>
+                    <span className="min-w-0 flex-1"><span className="flex items-center gap-1 truncate text-sm font-medium">{name}{c.is_preferred ? <Star className="size-3.5 shrink-0 fill-honey-400 text-honey-500" aria-label="Preferred" /> : null}</span><span className="block truncate text-xs text-muted">{c.categories.map((k: any) => k.name).join(', ') || c.company || 'No categories'}</span></span>
                     {c.status !== 'active' && <span className="text-xs text-muted">{c.status === 'unavailable' ? 'Unavailable' : c.status === 'opted_out' ? 'Opted out' : 'No consent'}</span>}
                   </label>
                 </li>

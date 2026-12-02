@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, Ban, CheckCircle2, Copy, Download, FileText, Mail, MessageSquare, Pencil, Send, ShieldCheck, ShieldOff, ShieldQuestion, StickyNote } from 'lucide-react';
+import { Archive, ArchiveRestore, Ban, CheckCircle2, Copy, Download, FileText, Mail, MessageSquare, Pencil, Send, ShieldCheck, ShieldOff, ShieldQuestion, StickyNote, Star } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, errorMessage } from '../../lib/api';
@@ -40,6 +40,7 @@ export default function ContractorDetail() {
 
   const archive = useMutation({ mutationFn: (archived: boolean) => api.post(`/contractors/${id}/archive`, { archived }), onSuccess: (_d, a) => { refresh(); toast(a ? 'Contractor archived' : 'Contractor restored'); setModal(null); }, onError: fail });
   const consent = useMutation({ mutationFn: (b: { status: string; attestation?: string; consent_date?: string }) => api.post(`/contractors/${id}/consent`, b), onSuccess: (_d, b) => { refresh(); toast(b.status === 'granted' ? 'Consent recorded' : 'Consent revoked'); setModal(null); setAttestation(''); } });
+  const prefer = useMutation({ mutationFn: (on: boolean) => api.patch(`/contractors/${id}`, { is_preferred: on }), onSuccess: (_d, on) => { refresh(); qc.invalidateQueries({ queryKey: ['contractors'] }); toast(on ? 'Marked as preferred' : 'Preferred removed'); }, onError: fail });
   const sendInvite = useMutation({ mutationFn: (send_email: boolean | 'shared') => api.post<{ url: string; emailed: boolean }>(`/contractors/${id}/invite`, typeof send_email === 'boolean' ? { send_email } : { shared: true }), onSuccess: (r) => { setInvite(r); refresh(); if (r.emailed) toast('Invitation emailed'); }, onError: fail });
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/contractors/${id}`, b), onSuccess: () => { refresh(); toast('Saved'); setModal(null); }, onError: fail });
 
@@ -60,6 +61,7 @@ export default function ContractorDetail() {
         title={<span className="flex items-center gap-3"><Avatar name={name} size={40} tone="honey" /><span className="min-w-0"><span className="block truncate">{name}</span></span></span>}
         description={<span className="mt-1 flex flex-wrap items-center gap-2">{c.company && c.company !== name && <span>{c.company}</span>}<ContractorStatusBadge status={c.status} />{c.availability === 'unavailable' && c.status !== 'unavailable' && <Badge tone="amber">Unavailable</Badge>}</span>}
         actions={<>
+          {write && <Button icon={Star} aria-pressed={!!c.is_preferred} onClick={() => prefer.mutate(!c.is_preferred)} loading={prefer.isPending} className={c.is_preferred ? '[&_svg]:fill-honey-400 [&_svg]:text-honey-500' : ''}>{c.is_preferred ? 'Preferred' : 'Mark preferred'}</Button>}
           <Button icon={MessageSquare} to={`/app/messages?contractor=${c.id}`}>Message</Button>
           {write && <Button icon={Pencil} onClick={() => setModal('edit')}>Edit</Button>}
           {write && (archived ? <Button icon={ArchiveRestore} loading={archive.isPending} onClick={() => archive.mutate(false)}>Restore</Button> : <Button variant="danger" icon={Archive} onClick={() => setModal('archive')}>Archive</Button>)}
