@@ -35,9 +35,10 @@
       "name": "taskbuzz-dev",
       "workers_dev": true,
       "d1_databases": [
-        { "binding": "DB", "database_name": "taskbuzz-dev", "database_id": "REPLACE_WITH_DEV_D1_ID", "migrations_dir": "migrations" }
+        { "binding": "DB", "database_name": "taskbuzz-dev", "database_id": "7d8e6bf1-4d91-429a-89c0-ebba86556e69", "migrations_dir": "migrations" }
       ],
-      "r2_buckets": [{ "binding": "FILES", "bucket_name": "taskbuzz-files-dev" }],
+      // R2 is not enabled on the account yet. Once it is (DEPLOYMENT.md §2), create the bucket and uncomment:
+      // "r2_buckets": [{ "binding": "FILES", "bucket_name": "taskbuzz-files-dev" }],
       "queues": {
         "producers": [{ "binding": "SMS_QUEUE", "queue": "taskbuzz-sms-dev" }],
         "consumers": [{ "queue": "taskbuzz-sms-dev", "max_batch_size": 10, "max_batch_timeout": 2, "max_retries": 3, "dead_letter_queue": "taskbuzz-sms-dev-dlq" }]
@@ -45,7 +46,7 @@
       "triggers": { "crons": ["* * * * *"] },
       "vars": {
         "APP_ENV": "dev",
-        "APP_URL": "https://taskbuzz-dev.REPLACE_WITH_SUBDOMAIN.workers.dev",
+        "APP_URL": "https://taskbuzz-dev.jcabshear.workers.dev",
         "SMS_PROVIDER": "mock",
         "EMAIL_PROVIDER": "log"
       }

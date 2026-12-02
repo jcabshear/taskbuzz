@@ -1,0 +1,26 @@
+name: Deploy
+# dev: every push to main, after CI.  production: manual only, and only from main.
+on:
+  workflow_run: { workflows: [CI], types: [completed], branches: [main] }
+  workflow_dispatch:
+    inputs:
+      environment: { description: Environment, type: choice, options: [dev, production], default: dev }
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}   # protect "production" with required reviewers in repo settings
+    env:
+      TARGET: ${{ inputs.environment || 'dev' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      # Migrations first: they are additive, so the old Worker keeps working against the new schema.
+      - run: npx wrangler d1 migrations apply DB --remote --env "$TARGET"
+      - run: CLOUDFLARE_ENV="$TARGET" npx vite build
+      - run: npx wrangler deploy
