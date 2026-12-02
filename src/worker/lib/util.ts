@@ -176,3 +176,9 @@ export async function recordError(env: Env, source: string, err: unknown, contex
       .bind(newId('err'), source, message.slice(0, 1000), JSON.stringify(context).slice(0, 4000), orgId ?? null, Date.now()).run();
   } catch { /* logging must never throw */ }
 }
+
+/** R2 is optional per environment; file features fail clearly (not mysteriously) when the bucket is not bound. */
+export function files(env: Env): R2Bucket {
+  if (!env.FILES) throw new HttpError(503, 'files_unavailable', 'File storage is not enabled in this environment yet.');
+  return env.FILES;
+}

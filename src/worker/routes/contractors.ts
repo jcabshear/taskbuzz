@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CONSENT_VERSION } from '../../shared/constants';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { assertCap, audit, requireCap, requireOrg } from '../lib/auth';
-import { bad, conflict, csvList, deriveToken, escapeLike, localDate, newId, normalizePhone, notFound, orgSettings, senderKey, sha256Hex } from '../lib/util';
+import { bad, conflict, csvList, deriveToken, escapeLike, localDate, newId, normalizePhone, notFound, orgSettings, senderKey, sha256Hex, files } from '../lib/util';
 import { body, date, idList, optStr, pageParams, parseCsv, str, toCsv } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { sendEmail } from '../services/email';
@@ -370,7 +370,7 @@ contractors.get('/:id/documents/:docId', async (c) => {
   const o = c.get('org');
   const doc = await c.env.DB.prepare('SELECT * FROM contractor_documents WHERE id = ? AND contractor_id = ? AND org_id = ?').bind(c.req.param('docId'), c.req.param('id'), o.id).first<{ r2_key: string; filename: string; content_type: string }>();
   if (!doc) throw notFound();
-  const obj = await c.env.FILES.get(doc.r2_key);
+  const obj = await files(c.env).get(doc.r2_key);
   if (!obj) throw notFound();
   await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'document.downloaded', target: c.req.param('docId') });
   return new Response(obj.body, { headers: { 'content-type': doc.content_type, 'content-disposition': `attachment; filename="${doc.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });

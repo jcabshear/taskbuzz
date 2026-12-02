@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { rateLimit, requireCap, requireOrg } from '../lib/auth';
-import { bad, conflict, escapeLike, HttpError, newId, notFound, zonedToUtc } from '../lib/util';
+import { bad, conflict, escapeLike, HttpError, newId, notFound, zonedToUtc, files } from '../lib/util';
 import { body, date, idList, pageParams, str, time } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { afterJobEdit, cancelAssignment, cancelJob, offerToBackups, staffAssign } from '../services/assignments';
@@ -374,7 +374,7 @@ jobs.post('/:id/attachments', requireCap('jobs.write'), async (c) => {
   if ((n?.n ?? 0) >= 10) throw bad('A job can have up to 10 attachments.');
   const id = newId('att');
   const key = `orgs/${o.id}/jobs/${job.id}/${id}`;
-  await c.env.FILES.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await files(c.env).put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   await c.env.DB.prepare('INSERT INTO attachments (id, org_id, job_id, r2_key, filename, content_type, size, visibility, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .bind(id, o.id, job.id, key, file.name.slice(0, 150), file.type, file.size, visibility, c.get('user').id, Date.now()).run();
   return c.json({ id }, 201);
@@ -383,7 +383,7 @@ jobs.get('/:id/attachments/:attId', async (c) => {
   const o = c.get('org');
   const a = await c.env.DB.prepare('SELECT * FROM attachments WHERE id = ? AND job_id = ? AND org_id = ?').bind(c.req.param('attId'), c.req.param('id'), o.id).first<{ r2_key: string; filename: string; content_type: string }>();
   if (!a) throw notFound();
-  const obj = await c.env.FILES.get(a.r2_key);
+  const obj = await files(c.env).get(a.r2_key);
   if (!obj) throw notFound();
   return new Response(obj.body, { headers: { 'content-type': a.content_type, 'content-disposition': `inline; filename="${a.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
 });
@@ -395,7 +395,7 @@ jobs.patch('/:id/attachments/:attId', requireCap('jobs.write'), async (c) => {
 jobs.delete('/:id/attachments/:attId', requireCap('jobs.write'), async (c) => {
   const o = c.get('org');
   const a = await c.env.DB.prepare('DELETE FROM attachments WHERE id = ? AND job_id = ? AND org_id = ? RETURNING r2_key').bind(c.req.param('attId'), c.req.param('id'), o.id).first<{ r2_key: string }>();
-  if (a) await c.env.FILES.delete(a.r2_key);
+  if (a) await files(c.env).delete(a.r2_key);
   return c.json({ ok: true });
 });
 

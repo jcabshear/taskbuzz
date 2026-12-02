@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { DEFAULT_META, MARKETING_META, SITEMAP_PATHS } from '../shared/seo';
 import type { AppEnv, Env, SmsQueueMessage } from './env';
-import { HttpError, log, recordError } from './lib/util';
+import { files, HttpError, log, recordError } from './lib/util';
 import { admin } from './routes/admin';
 import { auth } from './routes/auth';
 import { categories, contractors, groups, onboardingLinks } from './routes/contractors';
@@ -69,7 +69,7 @@ app.route('/webhooks', webhooks);
 app.get('/files/logo/:key', async (c) => {
   const key = c.req.param('key');
   if (!/^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp)$/.test(key)) return c.notFound();
-  const obj = await c.env.FILES.get(`logos/${key}`);
+  const obj = await files(c.env).get(`logos/${key}`);
   if (!obj) return c.notFound();
   return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } });
 });

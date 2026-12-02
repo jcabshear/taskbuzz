@@ -6,7 +6,7 @@ export const randomPhone = () => `970555${String(1000 + Math.floor(Math.random()
 /** Authenticated API call from inside the page (same cookies + CSRF token the app uses). */
 export async function api(page: Page, method: string, path: string, body?: unknown): Promise<any> {
   return page.evaluate(async ([method, path, body]) => {
-    const me = await (await fetch('/api/auth/me')).json();
+    const me: any = await (await fetch('/api/auth/me')).json();
     const r = await fetch('/api' + path, { method: method as string, headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrf_token ?? '' }, body: body ? JSON.stringify(body) : undefined });
     return r.json();
   }, [method, path, body] as const);

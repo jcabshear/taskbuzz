@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CONSENT_VERSION, consentText } from '../../shared/constants';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { rateLimit, verifyTurnstile } from '../lib/auth';
-import { bad, clientIp, csvList, deriveToken, formatWhen, HttpError, newId, normalizePhone, notFound, senderKey, sha256Hex } from '../lib/util';
+import { bad, clientIp, csvList, deriveToken, formatWhen, HttpError, newId, normalizePhone, notFound, senderKey, sha256Hex, files } from '../lib/util';
 import { body, date, idList, str } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { loadRecipientByToken, publicState, respond } from '../services/assignments';
@@ -70,7 +70,7 @@ pub.get('/job/:token/attachments/:id', async (c) => {
   const mine = state === 'accepted' || state === 'needs_reconfirmation' || state === 'completed';
   const a = await c.env.DB.prepare('SELECT * FROM attachments WHERE id = ? AND job_id = ?').bind(c.req.param('id'), job.id).first<{ r2_key: string; filename: string; content_type: string; visibility: string }>();
   if (!a || a.visibility === 'internal' || (a.visibility === 'assigned' && !mine)) throw notFound();
-  const obj = await c.env.FILES.get(a.r2_key);
+  const obj = await files(c.env).get(a.r2_key);
   if (!obj) throw notFound();
   return new Response(obj.body, { headers: { 'content-type': a.content_type, 'content-disposition': `inline; filename="${a.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
 });
@@ -251,7 +251,7 @@ pub.post('/profile/:token/documents', async (c) => {
   if (!['insurance', 'license', 'other'].includes(kind)) throw bad('Invalid document type.');
   const id = newId('doc');
   const key = `orgs/${org.id}/contractors/${row.id}/${id}`;
-  await c.env.FILES.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await files(c.env).put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   await c.env.DB.batch([
     c.env.DB.prepare('INSERT INTO contractor_documents (id, org_id, contractor_id, kind, r2_key, filename, content_type, size, expires_on, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .bind(id, org.id, row.id, kind, key, file.name.slice(0, 150), file.type, file.size, /^\d{4}-\d{2}-\d{2}$/.test(expires) ? expires : null, Date.now()),

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { contrastRatio } from '../../shared/constants';
 import type { AppEnv } from '../env';
 import { audit, rateLimit, requireCap, requireOrg } from '../lib/auth';
-import { bad, conflict, forbidden, isValidTimeZone, newId, normalizePhone, notFound, orgSettings, period, randomToken, sha256Hex } from '../lib/util';
+import { bad, conflict, forbidden, isValidTimeZone, newId, normalizePhone, notFound, orgSettings, period, randomToken, sha256Hex, files } from '../lib/util';
 import { body, email, optStr, reqStr, time } from '../lib/validate';
 import { TEMPLATE_KINDS } from '../services/dispatch';
 import { sendEmail } from '../services/email';
@@ -70,14 +70,14 @@ org.post('/logo', requireCap('org.manage'), async (c) => {
   if (file.size > 512 * 1024) throw bad('Logos must be smaller than 512 KB.');
   const o = c.get('org');
   const key = `${randomToken(18)}.${ext}`;
-  await c.env.FILES.put(`logos/${key}`, await file.arrayBuffer(), { httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' } });
+  await files(c.env).put(`logos/${key}`, await file.arrayBuffer(), { httpMetadata: { contentType: file.type, cacheControl: 'public, max-age=31536000, immutable' } });
   await c.env.DB.prepare('UPDATE organizations SET logo_key = ?, updated_at = ? WHERE id = ?').bind(key, Date.now(), o.id).run();
-  if (o.logo_key) c.executionCtx.waitUntil(c.env.FILES.delete(`logos/${o.logo_key}`));
+  if (o.logo_key) c.executionCtx.waitUntil(files(c.env).delete(`logos/${o.logo_key}`));
   return c.json({ logo_url: `/files/logo/${key}` });
 });
 org.delete('/logo', requireCap('org.manage'), async (c) => {
   const o = c.get('org');
-  if (o.logo_key) await c.env.FILES.delete(`logos/${o.logo_key}`);
+  if (o.logo_key) await files(c.env).delete(`logos/${o.logo_key}`);
   await c.env.DB.prepare('UPDATE organizations SET logo_key = NULL WHERE id = ?').bind(o.id).run();
   return c.json({ ok: true });
 });

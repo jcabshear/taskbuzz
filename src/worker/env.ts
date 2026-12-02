@@ -2,7 +2,7 @@ import type { Role } from '../shared/constants';
 
 export interface Env {
   DB: D1Database;
-  FILES: R2Bucket;
+  FILES?: R2Bucket;
   SMS_QUEUE?: Queue<SmsQueueMessage>;
   ASSETS: Fetcher;
   EMAIL?: { send(msg: { to: string; from: string | { email: string; name?: string }; subject: string; text: string; html?: string }): Promise<unknown> };
