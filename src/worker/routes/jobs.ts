@@ -134,8 +134,9 @@ jobs.get('/', async (c) => {
 jobs.post('/', requireCap('jobs.write'), async (c) => {
   const o = c.get('org'), u = c.get('user');
   const b = await body(c, jobFields.extend({ title: z.string().trim().min(1, 'is required').max(120) }));
+  if (!b.assigned_user_id) b.assigned_user_id = u.id; // the creator is responsible unless someone else is chosen
   await checkAssignee(c.env, o.id, b.assigned_user_id);
-  const j = normalize(o, { assigned_user_id: u.id }, b);
+  const j = normalize(o, {}, b);
   const id = newId('job');
   const t = Date.now();
   const stmts = [

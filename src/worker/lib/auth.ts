@@ -128,6 +128,8 @@ export const requirePlatformAdmin: MiddlewareHandler<AppEnv> = async (c, next) =
 /** Fixed-window rate limiter backed by D1 (cheap, consistent, no extra service). */
 export async function rateLimit(env: Env, key: string, limit: number, windowSeconds: number): Promise<void> {
   const t = Date.now();
+  // Local development has no client IP (every request shares one bucket), so limits are widened there.
+  if (env.APP_ENV === 'local') limit *= 200;
   const row = await env.DB.prepare(
     `INSERT INTO rate_limits (key, count, expires_at) VALUES (?1, 1, ?2)
      ON CONFLICT(key) DO UPDATE SET
