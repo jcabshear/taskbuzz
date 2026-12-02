@@ -3,7 +3,7 @@ import { AlarmClock, Archive, BellRing, Check, CircleDollarSign, Clock, Copy, Ey
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { JOB_MODE_LABELS, MESSAGE_KIND_LABELS } from '../../../shared/constants';
-import { api, errorMessage } from '../../lib/api';
+import { api, ApiError, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatComp, formatDateTime, formatDuration, formatMoney, formatPhone, timeAgo } from '../../lib/format';
 import { Avatar, Badge, BeeMark, Button, Card, CardHeader, Checkbox, Confirm, cx, EmptyState, ErrorNote, Field, Input, JobStatusBadge, Menu, MenuItem, Modal, Notice, PageHeader, ResponseBadge, Skeleton, SmsBadge, Tabs, useToast } from '../../ui';
@@ -73,6 +73,8 @@ export default function JobDetail() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['templates'] }); setModal(null); toast('Saved as a template'); }, onError: fail,
   });
 
+  // A job that does not exist (or belongs to someone else) will not appear on retry: offer the way back instead.
+  if (q.error instanceof ApiError && q.error.status === 404) return <Card><EmptyState icon={Send} title="We couldn’t find that job" action={<Button variant="primary" to="/app/jobs">Back to jobs</Button>}>It may have been deleted, or the link is wrong.</EmptyState></Card>;
   if (q.error) return <ErrorNote error={q.error} retry={() => q.refetch()} />;
   if (!j) return <div className="space-y-4"><Skeleton className="h-8 w-64" /><Skeleton className="h-28" /><Skeleton className="h-72" /></div>;
 
@@ -101,7 +103,7 @@ export default function JobDetail() {
     <div>
       {sentInfo && <SentBanner count={sentInfo.n} deferred={sentInfo.deferred} manual={j.mode === 'manual'} onDone={() => setSentInfo(null)} />}
       <PageHeader back={{ to: '/app/jobs', label: 'Jobs' }}
-        title={<span className="flex flex-wrap items-center gap-2.5">{j.title}<JobStatusBadge status={j.status} />{j.urgency === 'urgent' && <Badge tone="red">Urgent</Badge>}{j.archived_at && <Badge>Archived</Badge>}</span>}
+        title={<span className="flex flex-wrap items-center gap-2.5">{j.title}{j.reference && <span className="rounded bg-line-soft px-2 py-0.5 text-xs font-medium text-ink-soft">{j.reference}</span>}<JobStatusBadge status={j.status} />{j.urgency === 'urgent' && <Badge tone="red">Urgent</Badge>}{j.archived_at && <Badge>Archived</Badge>}</span>}
         description={<span className="flex flex-wrap gap-x-4 gap-y-0.5"><span>{j.when_text}</span>{(j.city || j.region) && <span>{[j.city, j.region].filter(Boolean).join(', ')}</span>}<span>{formatComp(j.comp_type, j.comp_amount_cents)}</span></span>}
         actions={<>
           {primary}

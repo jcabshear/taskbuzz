@@ -77,7 +77,10 @@ describe('organization registration and authentication', () => {
     const token = /token=([\w-]+)/.exec(mail!.body)![1];
     expect((await raw('POST', '/api/auth/verify-email', { body: { token } })).status).toBe(200);
     expect((await a.client.refresh()).user.email_verified).toBe(true);
-    expect((await raw('POST', '/api/auth/verify-email', { body: { token } })).status).toBe(400);
+    const again = await raw('POST', '/api/auth/verify-email', { body: { token } });        // a second click is not an error
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as any).already).toBe(true);
+    expect((await raw('POST', '/api/auth/verify-email', { body: { token: 'x'.repeat(40) } })).status).toBe(400);
   });
 
   it('resets a password with an emailed token, signs out other sessions, and does not reveal unknown emails', async () => {

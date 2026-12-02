@@ -4,7 +4,8 @@ import { contrastRatio } from '../../shared/constants';
 import type { AppEnv } from '../env';
 import { audit, rateLimit, requireCap, requireOrg } from '../lib/auth';
 import { bad, conflict, forbidden, isValidTimeZone, newId, normalizePhone, notFound, orgSettings, period, randomToken, sha256Hex, files } from '../lib/util';
-import { body, email, optStr, reqStr, time } from '../lib/validate';
+import { CONSENT_VERSION } from '../../shared/constants';
+import { body, email, optStr, reqStr, time, toCsv } from '../lib/validate';
 import { TEMPLATE_KINDS } from '../services/dispatch';
 import { sendEmail } from '../services/email';
 import { LINK_PLACEHOLDER, withCompliance } from '../services/outbox';
@@ -202,11 +203,44 @@ org.get('/billing', requireCap('billing.manage'), async (c) => {
   return c.json({ subscription: sub ? { ...sub, limits: JSON.parse((sub.limits as string) || '{}') } : null, usage: usage.results, counts, current_period: period() });
 });
 
+// ── Compliance: what an owner needs to answer "who agreed to be texted, and how do we know?" ──
+org.get('/compliance', async (c) => {
+  const o = c.get('org');
+  const since = Date.now() - 30 * 86400_000;
+  const [counts, sources, recent] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS total, SUM(sms_consent = 'granted') AS granted, SUM(sms_consent = 'revoked') AS revoked, SUM(sms_consent = 'none') AS none,
+              (SELECT COUNT(*) FROM messages WHERE org_id = ?1 AND direction = 'inbound' AND kind = 'opt_out' AND created_at >= ?2) AS opt_outs_30d,
+              (SELECT COUNT(*) FROM messages WHERE org_id = ?1 AND status = 'skipped' AND created_at >= ?2) AS blocked_30d
+       FROM contractors WHERE org_id = ?1 AND archived_at IS NULL`).bind(o.id, since).first(),
+    c.env.DB.prepare(`SELECT s.source, COUNT(*) AS n FROM contractors c JOIN sms_consents s ON s.id = (SELECT id FROM sms_consents WHERE contractor_id = c.id ORDER BY created_at DESC, rowid DESC LIMIT 1)
+                      WHERE c.org_id = ? AND c.archived_at IS NULL AND c.sms_consent = 'granted' GROUP BY s.source`).bind(o.id).all(),
+    c.env.DB.prepare(`SELECT s.status, s.source, s.created_at, s.contractor_id, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, (SELECT name FROM users WHERE id = s.recorded_by) AS recorded_by
+                      FROM sms_consents s JOIN contractors c ON c.id = s.contractor_id WHERE s.org_id = ? ORDER BY s.created_at DESC LIMIT 15`).bind(o.id).all(),
+  ]);
+  return c.json({
+    counts, granted_by_source: sources.results, recent: recent.results, consent_version: CONSENT_VERSION,
+    sender: o.messaging_service_sid || o.sms_from_number ? 'dedicated' : 'shared',
+    live_sms: c.env.SMS_PROVIDER === 'twilio',
+  });
+});
+org.get('/consent-report.csv', requireCap('org.manage'), async (c) => {
+  const o = c.get('org');
+  const rows = await c.env.DB.prepare(
+    `SELECT COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, s.phone, s.status, s.source, s.language_version, s.consent_text, s.ip, s.created_at, (SELECT email FROM users WHERE id = s.recorded_by) AS recorded_by
+     FROM sms_consents s JOIN contractors c ON c.id = s.contractor_id WHERE s.org_id = ? ORDER BY c.id, s.created_at`).bind(o.id).all<Record<string, string | number | null>>();
+  await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'consent_report.exported' });
+  const csv = toCsv([['Contractor', 'Phone', 'Event', 'Source', 'Consent wording version', 'Wording shown / staff attestation', 'IP address', 'Recorded by', 'When (UTC)'],
+    ...rows.results.map((r) => [r.name, r.phone, r.status, r.source, r.language_version, r.consent_text, r.ip, r.recorded_by, new Date(r.created_at as number).toISOString()])]);
+  return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sms-consent-report-${new Date().toISOString().slice(0, 10)}.csv"`, 'cache-control': 'no-store' } });
+});
+
 // ── Data export & organisation deletion ──
 org.get('/export', requireCap('org.manage'), async (c) => {
   const o = c.get('org');
   await rateLimit(c.env, `export:${o.id}`, 10, 3600);
   const q = (sql: string) => c.env.DB.prepare(sql).bind(o.id).all();
+  const team = await c.env.DB.prepare('SELECT u.name, u.email, m.role, m.created_at FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ?').bind(o.id).all();
   const [contractors, categories, cc, jobs, recipients, assignments, messages, consents, templates] = await Promise.all([
     q('SELECT id, first_name, last_name, company, phone, email, specialties, service_areas, availability, preferred_contact, notes, insurance_status, insurance_expires_on, license_info, onboarding_status, sms_consent, is_active, archived_at, created_at FROM contractors WHERE org_id = ?'),
     q('SELECT id, name, archived_at FROM categories WHERE org_id = ?'),
@@ -219,7 +253,7 @@ org.get('/export', requireCap('org.manage'), async (c) => {
     q('SELECT id, name, data FROM job_templates WHERE org_id = ?'),
   ]);
   await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'org.exported' });
-  const data = { exported_at: new Date().toISOString(), organization: publicOrg(o), contractors: contractors.results, categories: categories.results, contractor_categories: cc.results, jobs: jobs.results, job_recipients: recipients.results, job_assignments: assignments.results, messages: messages.results, sms_consents: consents.results, job_templates: templates.results };
+  const data = { exported_at: new Date().toISOString(), organization: publicOrg(o), team: team.results, contractors: contractors.results, categories: categories.results, contractor_categories: cc.results, jobs: jobs.results, job_recipients: recipients.results, job_assignments: assignments.results, messages: messages.results, sms_consents: consents.results, job_templates: templates.results };
   return new Response(JSON.stringify(data, null, 2), { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="taskbuzz-export-${new Date().toISOString().slice(0, 10)}.json"`, 'cache-control': 'no-store' } });
 });
 

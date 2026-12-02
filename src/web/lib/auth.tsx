@@ -7,7 +7,7 @@ export interface Me {
   user: { id: string; email: string; name: string; email_verified: boolean; is_platform_admin: boolean } | null;
   csrf_token?: string;
   orgs?: { id: string; name: string; timezone: string; status: string; accent_color: string; role: Role }[];
-  org?: { id: string; name: string; timezone: string; status: string; accent_color: string; role: Role } | null;
+  org?: { id: string; name: string; timezone: string; status: string; accent_color: string; logo_key?: string | null; role: Role } | null;
   role?: Role | null;
   capabilities?: Capability[];
   config: { env: string; sms_provider: string; turnstile_site_key: string | null; dev_tools: boolean };

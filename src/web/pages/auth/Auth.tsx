@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, errorMessage } from '../../lib/api';
+import { api, ApiError, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { BeeLoader, Button, Checkbox, ErrorNote, Field, Input, Logo, Notice } from '../../ui';
 
@@ -99,16 +99,22 @@ export function Signup() {
   });
   if (me?.user && !m.isPending && !m.isSuccess) return <Navigate to="/app" replace />;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
+  // Validation errors come back with the field they belong to; show each beside its field and focus the first.
+  const fieldErrors: Record<string, string> = {};
+  if (m.error instanceof ApiError && Array.isArray(m.error.details)) for (const d of m.error.details as { path: string; message: string }[]) fieldErrors[d.path] ??= ({ name: 'Your name', org_name: 'Business name', email: 'Email', password: 'Password' }[d.path] ?? 'This') + ' ' + d.message + '.';
+  if (m.error instanceof ApiError && m.error.code === 'email_taken') fieldErrors.email = m.error.message;
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
+  useEffect(() => { if (hasFieldErrors) document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus(); }, [m.error]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <AuthLayout title={invite && inv.data ? `Join ${inv.data.org_name}` : 'Create your account'} subtitle={invite ? 'Set a password to accept your invitation.' : 'Set up your contractor network in a few minutes.'}
       footer={<>Already have an account? <Link to={`/login${invite ? `?invite=${invite}` : ''}`} className="font-medium text-ink">Sign in</Link></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }} noValidate>
         {invite && inv.error && <Notice tone="red">This invitation is no longer valid. You can still create your own organization.</Notice>}
-        {m.error && <ErrorNote error={m.error} />}
-        <Field label="Your name">{(p) => <Input {...p} autoComplete="name" required value={f.name} onChange={set('name')} autoFocus />}</Field>
-        {(!invite || inv.error) && <Field label="Business name" hint="Shown to contractors on job notifications.">{(p) => <Input {...p} autoComplete="organization" required value={f.org_name} onChange={set('org_name')} placeholder="Summit Realty" />}</Field>}
-        <Field label="Work email">{(p) => <Input {...p} type="email" autoComplete="email" required value={f.email} onChange={set('email')} readOnly={!!inv.data} />}</Field>
-        <Field label="Password" hint="At least 10 characters.">{(p) => <Input {...p} type="password" autoComplete="new-password" required minLength={10} value={f.password} onChange={set('password')} />}</Field>
+        {m.error && !hasFieldErrors && <ErrorNote error={m.error} />}
+        <Field label="Your name" error={fieldErrors.name}>{(p) => <Input {...p} autoComplete="name" required value={f.name} onChange={set('name')} autoFocus />}</Field>
+        {(!invite || inv.error) && <Field label="Business name" hint="Shown to contractors on job notifications." error={fieldErrors.org_name}>{(p) => <Input {...p} autoComplete="organization" required value={f.org_name} onChange={set('org_name')} placeholder="Summit Realty" />}</Field>}
+        <Field label="Work email" error={fieldErrors.email}>{(p) => <Input {...p} type="email" autoComplete="email" required value={f.email} onChange={set('email')} readOnly={!!inv.data} />}</Field>
+        <Field label="Password" hint="At least 10 characters." error={fieldErrors.password}>{(p) => <Input {...p} type="password" autoComplete="new-password" required minLength={10} value={f.password} onChange={set('password')} />}</Field>
         <Checkbox checked={f.accept_terms} onChange={(e) => setF((s) => ({ ...s, accept_terms: e.target.checked }))}
           label={<>I agree to the <Link to="/terms" target="_blank" className="font-medium">Terms of Service</Link> and <Link to="/privacy" target="_blank" className="font-medium">Privacy Policy</Link></>} />
         <Turnstile siteKey={me?.config.turnstile_site_key} onToken={setToken} />
@@ -164,7 +170,7 @@ export function VerifyEmail() {
   return (
     <AuthLayout title="Confirming your email">
       {m.isPending || m.isIdle ? <BeeLoader label="Confirming" /> : m.isSuccess ? (
-        <div className="space-y-4"><Notice tone="green" icon={CheckCircle2}>Your email is confirmed. You can now send jobs to your contractors.</Notice><Button variant="primary" size="lg" block to="/app">Open TaskBuzz</Button></div>
+        <div className="space-y-4"><Notice tone="green" icon={CheckCircle2}>Your email is {(m.data as any)?.already ? 'already ' : ''}confirmed. You can now send jobs to your contractors.</Notice><Button variant="primary" size="lg" block to="/app">Open TaskBuzz</Button></div>
       ) : (
         <div className="space-y-4"><Notice tone="red">{errorMessage(m.error)}</Notice><Button block to="/app">Open TaskBuzz</Button></div>
       )}

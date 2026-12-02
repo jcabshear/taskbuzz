@@ -251,7 +251,12 @@ describe('backup contractors', () => {
     await respondAs(tokens[0]!, 'accept');
     expect((await respondAs(tokens[1]!, 'backup')).data.outcome).toBe('backup');
     expect((await respondAs(tokens[2]!, 'backup')).data.outcome).toBe('backup');
-    expect((await viewAs(tokens[1]!)).data.actions).toEqual([]);
+    expect((await viewAs(tokens[1]!)).data.actions).toEqual(['leave_backup']);
+    // a backup can change their mind, and rejoin
+    expect((await respondAs(tokens[1]!, 'leave_backup')).data.ok).toBe(true);
+    expect((await viewAs(tokens[1]!)).data.actions).toEqual(['backup']);
+    await respondAs(tokens[1]!, 'backup');
+    await db.prepare('UPDATE job_recipients SET responded_at = responded_at - 5000 WHERE job_id = ? AND contractor_id = ?').bind(jobId, cs[1]!.id).run();
     let detail = (await a.client.get(`/api/jobs/${jobId}`)).data;
     expect(detail.recipients.filter((r: any) => r.response_status === 'backup').map((r: any) => r.contractor_id)).toEqual([cs[1]!.id, cs[2]!.id]);
 
@@ -311,6 +316,10 @@ describe('manual selection and quotes', () => {
     expect((await viewAs(tokens[1]!)).data.state).toBe('filled');
     expect((await messagesFor(`job_id = ? AND kind = 'assignment_confirmation'`, jobId)).map((m) => m.contractor_id)).toEqual([cs[0]!.id]);
     expect((await a.client.post(`/api/jobs/${jobId}/assign`, { contractor_id: cs[1]!.id })).status).toBe(409);   // already full
+    // the contractor who answered but was not picked is told, once; the one who never answered is not texted
+    const notChosen = await messagesFor(`job_id = ? AND kind = 'job_filled'`, jobId);
+    expect(notChosen.map((m) => m.contractor_id)).toEqual([cs[1]!.id]);
+    expect(notChosen[0].body).toContain('chose another contractor');
   });
 });
 

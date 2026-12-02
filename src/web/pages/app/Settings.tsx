@@ -1,9 +1,10 @@
-import { Bell, Building2, Clock, CreditCard, FileText, MessageSquareText, Palette, UserCircle, Users, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, Clock, CreditCard, FileText, MessageSquareText, Palette, ShieldCheck, UserCircle, Users, type LucideIcon } from 'lucide-react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../../lib/auth';
 import { cx, PageHeader, Select } from '../../ui';
 import { Account } from './settings/Account';
 import { Billing } from './settings/Billing';
+import { Compliance } from './settings/Compliance';
 import { Branding } from './settings/Branding';
 import { JobTemplates } from './settings/JobTemplates';
 import { Notifications } from './settings/Notifications';
@@ -22,6 +23,7 @@ export default function Settings() {
     { to: 'team', label: 'Team', icon: Users },
     { to: 'reminders', label: 'Reminders & quiet hours', icon: Clock },
     { to: 'messages', label: 'Message templates', icon: MessageSquareText },
+    { to: 'compliance', label: 'Texting & consent', icon: ShieldCheck },
     { to: 'job-templates', label: 'Job templates', icon: FileText },
     { to: 'notifications', label: 'Notifications', icon: Bell },
     { to: 'billing', label: 'Billing & usage', icon: CreditCard, show: can('billing.manage') },
@@ -46,6 +48,7 @@ export default function Settings() {
             <Route index element={<Navigate to="organization" replace />} />
             <Route path="organization" element={<Organization />} />
             <Route path="branding" element={<Branding />} />
+            <Route path="compliance" element={<Compliance />} />
             <Route path="team" element={<Team />} />
             <Route path="reminders" element={<Reminders />} />
             <Route path="messages" element={<SmsTemplates />} />

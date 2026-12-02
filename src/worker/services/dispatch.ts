@@ -15,7 +15,7 @@ export interface RecipientSpec {
 }
 
 export interface JobRow {
-  id: string; org_id: string; title: string; description: string; address_line: string; city: string; region: string; postal_code: string;
+  id: string; org_id: string; title: string; reference: string; description: string; address_line: string; city: string; region: string; postal_code: string;
   access_instructions: string; special_instructions: string; required_specialties: string; internal_notes: string;
   schedule_type: string; scheduled_date: string | null; scheduled_time: string | null; scheduled_end_date: string | null; scheduled_at: number | null;
   duration_minutes: number | null; comp_type: string; comp_amount_cents: number | null; urgency: string; mode: string;

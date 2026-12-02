@@ -46,6 +46,16 @@ was carried over.
 - Accessibility: a title per screen, AA contrast for tertiary text, arrow-key support for tabs, segmented controls and menus, focus returned to the menu button on Escape, a pause control on the homepage demo, plain-language validation messages.
 - The phone simulator shows the automatic reply to STOP, START and HELP.
 
+### Second pass on the test-user findings (2 Dec 2026)
+- CSV import has a column-mapping step: each column shows a sample value and can be reassigned or ignored before importing.
+- Contractors who expressed interest or quoted on a "we'll choose" job get one short text when someone else is selected.
+- Jobs have an optional internal reference (property name / work-order number), searchable and shown in lists. Migration `0002_job_reference.sql`.
+- Contractor profile page lists their jobs (yours, please confirm, backup list, open) with their own links, and their documents on file; warns about unsaved edits; plainer wording about STOP and texts being off. Contractors can leave a backup list.
+- New Settings → Texting & consent page: who can be texted, how consent was given, what protections apply, recent consent events, and a downloadable consent report (CSV). Data export now includes the team.
+- Consent wording rewritten in plain language (version 2026-12-02.v2) and now names the number the texts go to. **Still needs legal review.**
+- Accessibility: focus moves to the page heading after navigation; sign-up errors appear on the field with `aria-invalid`; landmarks on the contractor job page.
+- A second click on an email-confirmation link says "already confirmed" instead of an error. A missing job shows a way back instead of "Try again". View-only members are no longer shown setup steps. The organization's logo appears in the sidebar.
+
 ### Not included
 - Real SMS sending is disabled pending registration and review (SECURITY.md).
 - Subscription billing (pending pricing).

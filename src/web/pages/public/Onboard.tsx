@@ -186,6 +186,7 @@ export default function Onboard() {
               <PlainButton onClick={() => setStep(2)} aria-label="Back" disabled={submit.isPending}><ArrowLeft className="size-5" aria-hidden /></PlainButton>
               <AccentButton disabled={!consent} loading={submit.isPending && submit.variables === true} onClick={() => submit.mutate(true)}>Agree and finish</AccentButton>
             </div>
+            <p className="text-center text-sm text-ink-soft">Texts would go to <strong className="font-semibold text-ink">{f.phone}</strong>.</p>
             {!consent && <p className="text-center text-sm text-ink-soft">Tick the box above to agree, or continue without texts below.</p>}
             <button type="button" disabled={submit.isPending} onClick={() => submit.mutate(false)} className="flex min-h-11 w-full items-center justify-center rounded-lg px-3 text-sm font-medium text-ink-soft underline underline-offset-2 hover:text-ink disabled:opacity-50">
               {submit.isPending && submit.variables === false ? 'Finishing…' : 'Continue without text messages'}

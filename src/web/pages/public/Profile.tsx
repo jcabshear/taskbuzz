@@ -8,6 +8,8 @@ import { AccentButton, checkDoc, Choice, DOC_ACCEPT, LinkProblem, PlainButton, P
 
 interface Data {
   org: Brand; categories: { id: string; name: string }[]; consent: { version: string; text: string };
+  documents?: { id: string; kind: string; filename: string; expires_on: string | null; created_at: number }[];
+  jobs?: { title: string; when_text: string; city: string; url: string; kind: 'mine' | 'reconfirm' | 'backup' | 'open' }[];
   profile: { first_name: string; last_name: string; company: string; phone_last4: string; email: string | null; specialties: string; service_areas: string; availability: 'available' | 'unavailable'; availability_note: string; insurance_status: string; insurance_expires_on: string | null; license_info: string; sms_consent: boolean; opted_out_by_text: boolean; category_ids: string[] };
 }
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="space-y-4 rounded-xl border border-line bg-surface p-4"><h2 className="text-[15px] font-semibold">{title}</h2>{children}</section>;
@@ -34,6 +36,9 @@ export default function Profile() {
   }, [q.data]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['profile', token] });
+  // Unsaved edits: warn before the page is closed or reloaded.
+  useEffect(() => { if (!dirty) return; const w = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', w); return () => window.removeEventListener('beforeunload', w); }, [dirty]);
+  useEffect(() => { if (q.data) document.title = `Your profile · ${q.data.org.name}`; }, [q.data]);
   const save = useMutation({
     mutationFn: () => api.patch(`/public/profile/${token}`, { company: f.company, email: f.email.trim(), specialties: f.specialties, service_areas: f.service_areas, availability: f.availability, availability_note: f.availability_note, has_insurance: f.insurance === 'skip' ? null : f.insurance === 'yes', insurance_expires_on: f.insurance === 'yes' ? f.insurance_expires_on : '', license_info: f.license_info, category_ids: f.category_ids }),
     onSuccess: async () => { await refresh(); setSaved(true); setDirty(false); },
@@ -67,6 +72,26 @@ export default function Profile() {
         </div>
         {saved && <div role="status" className="animate-rise"><Notice tone="green" icon={CheckCircle2}>Your changes are saved.</Notice></div>}
 
+{!!q.data!.jobs?.length && (
+          <Section title="Your jobs">
+            <ul className="-mt-1 divide-y divide-line-soft">
+              {q.data!.jobs!.map((j) => (
+                <li key={j.url}><a href={j.url} className="flex min-h-14 items-center justify-between gap-3 py-2.5 text-ink no-underline">
+                  <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{j.title}</span><span className="block truncate text-[13px] text-muted">{j.when_text}{j.city ? ` · ${j.city}` : ''}</span></span>
+                  <span className={cx('shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold', j.kind === 'mine' ? 'bg-success-soft text-success' : j.kind === 'reconfirm' ? 'bg-honey-100 text-honey-800' : j.kind === 'backup' ? 'bg-line-soft text-ink-soft' : 'bg-honey-100 text-honey-800')}>{{ mine: 'Yours', reconfirm: 'Please confirm', backup: 'Backup list', open: 'Open — respond' }[j.kind]}</span>
+                </a></li>
+              ))}
+            </ul>
+          </Section>
+        )}
+        {!!q.data!.documents?.length && (
+          <Section title="Documents on file">
+            <ul className="-mt-1 divide-y divide-line-soft text-sm">
+              {q.data!.documents!.map((d) => <li key={d.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{d.filename}</span><span className="shrink-0 text-xs capitalize text-muted">{d.kind}{d.expires_on ? ` · expires ${d.expires_on}` : ''}</span></li>)}
+            </ul>
+          </Section>
+        )}
+
         <section className={cx('rounded-xl border p-4 transition-colors', available ? 'border-success/30 bg-success-soft' : 'border-line bg-surface')}>
           <div className="flex items-center justify-between gap-4">
             <div><h2 className="text-[15px] font-semibold">{available ? 'You’re available for work' : 'You’re not taking work right now'}</h2><p className="text-[13px] text-ink-soft">{available ? 'You’ll be offered jobs that match your categories.' : 'You won’t be offered new jobs until you switch this back on.'}</p></div>
@@ -81,12 +106,12 @@ export default function Profile() {
 
         <Section title="Text messages">
           {p.opted_out_by_text ? (
-            <Notice tone="honey" icon={BellOff}>You replied STOP, so job texts are off and your carrier blocks our messages. To turn them back on, text <strong>START</strong> to the number TaskBuzz messages came from.</Notice>
+            <Notice tone="honey" icon={BellOff}>You replied STOP, so we can’t text you. To get job texts again, reply <strong>START</strong> to any text you got from TaskBuzz.</Notice>
           ) : p.sms_consent ? <>
-            <p className="flex items-start gap-2.5 text-sm text-ink-soft"><BellRing className="mt-0.5 size-[18px] shrink-0 text-success" aria-hidden />Job texts are on. You can also reply STOP to any message.</p>
+            <p className="flex items-start gap-2.5 text-sm text-ink-soft"><BellRing className="mt-0.5 size-[18px] shrink-0 text-success" aria-hidden />Job texts are on. To stop them you can use the button below or reply STOP to any message.</p>
             <PlainButton className="w-full" disabled={texts.isPending} onClick={() => texts.mutate(false)}>{texts.isPending ? 'Turning off…' : 'Turn off job texts'}</PlainButton>
           </> : <>
-            <p className="flex items-start gap-2.5 text-sm text-ink-soft"><BellOff className="mt-0.5 size-[18px] shrink-0 text-muted" aria-hidden />Job texts are off. You won’t receive job opportunities by text.</p>
+            <p className="flex items-start gap-2.5 text-sm text-ink-soft"><BellOff className="mt-0.5 size-[18px] shrink-0 text-muted" aria-hidden />Job texts are off. You won’t get any texts from us — not new job offers, and not updates about jobs you already have — so check this page for your jobs.</p>
             <div className="rounded-lg border border-line p-3"><Checkbox checked={agree} onChange={(e) => setAgree(e.target.checked)} className="[&_input]:size-6 [&_input]:mt-0" label={<span className="text-[13px] leading-relaxed text-ink-soft">{consent.text}</span>} /></div>
             <AccentButton disabled={!agree} loading={texts.isPending} onClick={() => texts.mutate(true)}>Turn on job texts</AccentButton>
             <p className="text-xs text-muted">See the <a href="/sms-terms" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">SMS Terms</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-ink-soft">Privacy Policy</a>.</p>

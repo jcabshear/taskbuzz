@@ -3,10 +3,11 @@ import { z } from 'zod';
 import { CONSENT_VERSION, consentText } from '../../shared/constants';
 import type { AppEnv, Env, OrgRow } from '../env';
 import { rateLimit, verifyTurnstile } from '../lib/auth';
-import { bad, clientIp, csvList, deriveToken, formatWhen, HttpError, newId, normalizePhone, notFound, senderKey, sha256Hex, files } from '../lib/util';
+import { bad, clientIp, csvList, deriveToken, formatPhone, formatWhen, HttpError, newId, normalizePhone, notFound, senderKey, sha256Hex, files } from '../lib/util';
 import { body, date, idList, str } from '../lib/validate';
 import { activityStmt } from '../services/activity';
 import { loadRecipientByToken, publicState, respond } from '../services/assignments';
+import type { JobRow } from '../services/dispatch';
 import { enqueue, queueStmt } from '../services/outbox';
 
 /**
@@ -61,7 +62,7 @@ pub.get('/job/:token', async (c) => {
 });
 
 pub.post('/job/:token/respond', async (c) => {
-  const b = await body(c, z.object({ action: z.enum(['accept', 'decline', 'interested', 'quote', 'backup', 'withdraw', 'reconfirm']), amount_cents: z.number().int().positive().max(100_000_000).nullable().optional(), note: str(500).optional() }));
+  const b = await body(c, z.object({ action: z.enum(['accept', 'decline', 'interested', 'quote', 'backup', 'leave_backup', 'withdraw', 'reconfirm']), amount_cents: z.number().int().positive().max(100_000_000).nullable().optional(), note: str(500).optional() }));
   const res = await respond(c.env, c.executionCtx, c.req.param('token'), b.action, { amount_cents: b.amount_cents, note: b.note });
   return c.json(res, res.ok ? 200 : 409);
 });
@@ -159,7 +160,7 @@ pub.post('/onboard/:token', async (c) => {
   if (b.sms_consent) {
     stmts.push(
       c.env.DB.prepare(`INSERT INTO sms_consents (id, org_id, contractor_id, phone, status, source, language_version, consent_text, ip, user_agent, created_at) VALUES (?,?,?,?,'granted','onboarding_form',?,?,?,?,?)`)
-        .bind(newId('con'), org.id, contractorId, phone, CONSENT_VERSION, consentText(org.name), ip, ua, t),
+        .bind(newId('con'), org.id, contractorId, phone, CONSENT_VERSION, consentText(org.name, formatPhone(phone)), ip, ua, t),
       c.env.DB.prepare(`UPDATE contractors SET sms_consent = 'granted' WHERE id = ?`).bind(contractorId),
       activityStmt(c.env, { orgId: org.id, contractorId, actorType: 'contractor', actorId: contractorId, action: 'consent.granted', summary: 'Gave SMS consent on the onboarding form', at: t }),
     );
@@ -190,13 +191,27 @@ async function loadProfile(env: Env, token: string) {
 
 pub.get('/profile/:token', async (c) => {
   const { row, org } = await loadProfile(c.env, c.req.param('token'));
+  const [docs, work] = await Promise.all([
+    c.env.DB.prepare('SELECT id, kind, filename, expires_on, created_at FROM contractor_documents WHERE contractor_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 20').bind(row.id, org.id).all(),
+    c.env.DB.prepare(
+      `SELECT r.id, r.token_version, r.response_status, j.title, j.status, j.schedule_type, j.scheduled_date, j.scheduled_time, j.scheduled_end_date, j.scheduled_at, j.city,
+              (SELECT a.status FROM job_assignments a WHERE a.job_id = j.id AND a.contractor_id = r.contractor_id AND a.status <> 'canceled') AS a_status
+       FROM job_recipients r JOIN jobs j ON j.id = r.job_id
+       WHERE r.contractor_id = ?1 AND r.revoked_at IS NULL AND r.token_expires_at > ?2 AND j.status IN ('open','partially_filled','assigned','in_progress')
+       ORDER BY j.scheduled_at IS NULL, j.scheduled_at LIMIT 30`).bind(row.id, Date.now()).all<JobRow & { id: string; token_version: number; response_status: string; a_status: string | null }>(),
+  ]);
+  const jobs = await Promise.all(work.results.filter((w) => w.a_status || w.response_status === 'backup' || ((w.status === 'open' || w.status === 'partially_filled') && w.response_status === 'pending')).map(async (w) => ({
+    title: w.title, when_text: formatWhen(w), city: w.city, url: `/j/${await deriveToken(c.env, 'job', w.id, w.token_version)}`,
+    kind: w.a_status === 'needs_reconfirmation' ? 'reconfirm' : w.a_status ? 'mine' : w.response_status === 'backup' ? 'backup' : 'open',
+  })));
   const [cats, mine, suppressed] = await Promise.all([
     c.env.DB.prepare('SELECT id, name FROM categories WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(org.id).all(),
     c.env.DB.prepare('SELECT category_id FROM contractor_categories WHERE contractor_id = ?').bind(row.id).all<{ category_id: string }>(),
     c.env.DB.prepare('SELECT 1 FROM sms_suppressions WHERE phone = ? AND sender_key = ?').bind(row.phone, senderKey(org)).first(),
   ]);
   return c.json({
-    org: brand(org), categories: cats.results, consent: { version: CONSENT_VERSION, text: consentText(org.name) },
+    org: brand(org), categories: cats.results, consent: { version: CONSENT_VERSION, text: consentText(org.name, `the number ending ${String(row.phone ?? '').slice(-4)}`) },
+    documents: docs.results, jobs,
     profile: {
       first_name: row.first_name, last_name: row.last_name, company: row.company, phone_last4: String(row.phone ?? '').slice(-4), email: row.email, specialties: row.specialties,
       service_areas: row.service_areas, availability: row.availability, availability_note: row.availability_note, insurance_status: row.insurance_status,

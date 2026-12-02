@@ -29,7 +29,7 @@ function Frame({ org, children, footer, pad, subtitle }: { org?: JobView['org'];
     <div className="flex min-h-dvh flex-col bg-canvas">
       <header className="border-b border-black/5" style={{ background: accent, color: readableOn(accent) }}>
         <div className="mx-auto flex max-w-lg items-center gap-3 px-5 py-3.5">
-          {org?.logo_url ? <img src={org.logo_url} alt="" className="size-9 rounded-md bg-white object-contain p-0.5" /> : org ? <span className="flex size-9 items-center justify-center rounded-md bg-white/85 text-sm font-bold text-ink">{org.name[0]?.toUpperCase()}</span> : null}
+          {org?.logo_url ? <img src={org.logo_url} alt="" className="size-9 rounded-md bg-white object-contain p-0.5" /> : org ? <span aria-hidden className="flex size-9 items-center justify-center rounded-md bg-white/85 text-sm font-bold text-ink">{org.name[0]?.toUpperCase()}</span> : null}
           <div className="min-w-0">
             <p className="truncate text-[15px] font-semibold leading-tight">{org?.name ?? 'TaskBuzz'}</p>
             <p className="text-xs leading-tight opacity-75">{subtitle ?? 'Job opportunity'}</p>
@@ -38,7 +38,7 @@ function Frame({ org, children, footer, pad, subtitle }: { org?: JobView['org'];
       </header>
       <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-8 pt-5">{children}</main>
       {footer}
-      <p className={cx('mx-auto flex max-w-lg items-center justify-center gap-1.5 px-4 text-xs text-faint', pad ? 'pb-48' : 'pb-6')}><BeeMark size={14} /> Sent with TaskBuzz · <a href="/sms-terms" className="text-muted">SMS terms</a> · <a href="/privacy" className="text-muted">Privacy</a></p>
+      <footer className={cx('mx-auto flex max-w-lg items-center justify-center gap-1.5 px-4 text-xs text-faint', pad ? 'pb-48' : 'pb-6')}><BeeMark size={14} /> Sent with TaskBuzz · <a href="/sms-terms" className="text-muted">SMS terms</a> · <a href="/privacy" className="text-muted">Privacy</a></footer>
     </div>
   );
 }
@@ -168,7 +168,7 @@ export default function JobPage() {
   // ── Action bar: big, thumb-reachable, one clear primary ──
   const primaryStyle = { background: accent, color: onAccent, borderColor: 'rgba(0,0,0,0.08)' };
   const actions = (
-    <div className="safe-b fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface shadow-[0_-8px_24px_-12px_rgb(24_24_27/0.12)]">
+    <div role="region" aria-label="Respond to this job" className="safe-b fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface shadow-[0_-8px_24px_-12px_rgb(24_24_27/0.12)]">
       <div className="mx-auto flex max-w-lg flex-col gap-2 px-4 py-3">
         {has('accept') && <Button size="lg" block style={primaryStyle} className="h-14 text-base font-semibold shadow-sm" onClick={() => setConfirm('accept')} disabled={busy}>Accept job</Button>}
         {has('reconfirm') && <Button size="lg" block style={primaryStyle} className="h-14 text-base font-semibold" loading={busy} onClick={() => act.mutate({ action: 'reconfirm' })}>Confirm — I can still do it</Button>}
@@ -180,7 +180,7 @@ export default function JobPage() {
       </div>
     </div>
   );
-  const barActions = d.actions.filter((a) => a !== 'withdraw');
+  const barActions = d.actions.filter((a) => a !== 'withdraw' && a !== 'leave_backup');
 
   return (
     <Frame org={d.org} footer={barActions.length ? actions : null} pad={barActions.length > 0} subtitle={mine ? 'Your job' : undefined}>
@@ -241,6 +241,7 @@ export default function JobPage() {
           </div>
         )}
 
+        {has('leave_backup') && <p className="text-center"><button type="button" className="min-h-11 px-3 text-sm font-medium text-muted underline underline-offset-2 hover:text-ink" onClick={() => act.mutate({ action: 'leave_backup' })} disabled={busy}>Take me off the backup list</button></p>}
         {has('withdraw') && <p className="text-center"><button type="button" className="min-h-11 px-3 text-sm font-medium text-muted underline underline-offset-2 hover:text-danger" onClick={() => setConfirm('withdraw')} disabled={busy}>I can no longer do this job</button></p>}
 
         <p className="flex items-start gap-2 px-1 text-xs text-muted"><ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />This is your personal link — please don’t forward it. {d.profile_url && <a href={d.profile_url} className="font-medium text-ink-soft">Update your profile or text preferences</a>}</p>

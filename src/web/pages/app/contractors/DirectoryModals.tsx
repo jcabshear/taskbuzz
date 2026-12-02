@@ -4,12 +4,15 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../../lib/api';
 import { formatPhone, timeAgo } from '../../../lib/format';
-import { Button, ChipSelect, ErrorNote, Field, IconButton, Input, Modal, Notice, Skeleton, Textarea, useCopy, useToast } from '../../../ui';
+import { Button, ChipSelect, ErrorNote, Field, IconButton, Input, Modal, Notice, Skeleton, Textarea, useCopy, useToast, Select } from '../../../ui';
 import { useCategories } from './ContractorForm';
 
 const SAMPLE = 'First Name,Last Name,Company,Mobile,Email,Categories,Service Areas,Notes\r\nAna,Ruiz,Sparkle LLC,(970) 555-0142,ana@example.com,"House cleaning; Deep cleaning","Grand Junction, Fruita",Prefers mornings\r\nBen,Okafor,,970-555-0143,,Plumbing,Palisade,\r\n';
 
-interface ImportResult { dry_run: boolean; created: number; skipped: number; new_categories: string[]; rows: { row: number; reason?: string; name: string }[]; columns_recognized: string[]; columns_ignored?: string[] }
+interface ImportResult { dry_run: boolean; created: number; skipped: number; new_categories: string[]; rows: { row: number; reason?: string; name: string }[]; columns_recognized: string[]; columns_ignored?: string[]; columns?: { header: string; field: string | null; sample: string }[] }
+
+const IMPORT_FIELDS: [string, string][] = [['name', 'Full name'], ['first_name', 'First name'], ['last_name', 'Last name'], ['company', 'Company'], ['phone', 'Mobile phone'], ['email', 'Email'],
+  ['categories', 'Categories / trades'], ['specialties', 'Specialties'], ['service_areas', 'Service areas / ZIP'], ['insurance_status', 'Insured (yes/no)'], ['insurance_expires_on', 'Insurance expiry date'], ['license_info', 'License'], ['notes', 'Notes']];
 
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
@@ -18,12 +21,14 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
   const [fileName, setFileName] = useState('');
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const dry = useMutation({ mutationFn: () => api.post<ImportResult>('/contractors/import', { csv, dry_run: true }), onSuccess: setPreview });
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const dry = useMutation({ mutationFn: (m: Record<string, string> = mapping) => api.post<ImportResult>('/contractors/import', { csv, dry_run: true, mapping: m }), onSuccess: setPreview });
+  const remap = (header: string, field: string) => { const m = { ...mapping, [header]: field }; setMapping(m); dry.mutate(m); };
   const run = useMutation({
-    mutationFn: () => api.post<ImportResult>('/contractors/import', { csv }),
+    mutationFn: () => api.post<ImportResult>('/contractors/import', { csv, mapping }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['contractors'] }); qc.invalidateQueries({ queryKey: ['categories'] }); toast(`${r.created} contractor${r.created === 1 ? '' : 's'} imported`); close(); },
   });
-  const close = () => { setCsv(''); setFileName(''); setPreview(null); dry.reset(); run.reset(); onClose(); };
+  const close = () => { setCsv(''); setFileName(''); setPreview(null); setMapping({}); dry.reset(); run.reset(); onClose(); };
   const sample = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([SAMPLE], { type: 'text/csv' })); a.download = 'taskbuzz-contractors-sample.csv'; a.click();
@@ -33,7 +38,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
     <Modal open={open} onClose={close} title="Import contractors" description="Upload a CSV from a spreadsheet or another tool." size="lg"
       footer={preview
         ? <><Button onClick={() => setPreview(null)}>Back</Button><Button variant="primary" loading={run.isPending} disabled={!preview.created} onClick={() => run.mutate()}>Import {preview.created} contractor{preview.created === 1 ? '' : 's'}</Button></>
-        : <><Button onClick={close}>Cancel</Button><Button variant="primary" loading={dry.isPending} disabled={!csv.trim()} onClick={() => dry.mutate()}>Review import</Button></>}>
+        : <><Button onClick={close}>Cancel</Button><Button variant="primary" loading={dry.isPending} disabled={!csv.trim()} onClick={() => dry.mutate(mapping)}>Review import</Button></>}>
       {!preview ? (
         <div className="space-y-4">
           {dry.error && <ErrorNote error={dry.error} />}
@@ -54,7 +59,23 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
             <div className="rounded-lg border border-line p-3"><div className="tabular text-2xl font-semibold text-success">{preview.created}</div><div className="text-[13px] text-muted">will be added</div></div>
             <div className="rounded-lg border border-line p-3"><div className="tabular text-2xl font-semibold">{preview.skipped}</div><div className="text-[13px] text-muted">will be skipped</div></div>
           </div>
-          {!!preview.columns_ignored?.length && <Notice tone="red">These columns weren’t recognised and will be ignored: <strong>{preview.columns_ignored.join(', ')}</strong>. Rename them to one of: First name, Last name, Company, Phone, Email, Categories, Specialties, Service areas (or Zip), Insurance, Insurance expiry, License, Notes.</Notice>}
+          {!!preview.columns?.length && (
+            <div>
+              <h3 className="mb-1.5 text-[13px] font-semibold">Your columns</h3>
+              <p className="mb-2 text-[13px] text-muted">Check how each column will be read. Change any that are wrong; the counts above update.</p>
+              <ul className={`divide-y divide-line-soft rounded-md border border-line text-[13px] ${dry.isPending ? 'opacity-60' : ''}`}>
+                {preview.columns.map((col) => (
+                  <li key={col.header} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <span className="min-w-0 flex-1 basis-40"><span className="block truncate font-medium">{col.header || '(no heading)'}</span><span className="block truncate text-xs text-muted">e.g. {col.sample || '—'}</span></span>
+                    <span className="w-48"><Select aria-label={`Use column ${col.header} as`} value={col.field ?? ''} onChange={(e) => remap(col.header, e.target.value)} className={col.field ? '' : '!border-danger/50'}>
+                      <option value="">Ignore this column</option>
+                      {IMPORT_FIELDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </Select></span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {preview.new_categories.length > 0 && <Notice tone="honey">New categories will be created: <strong>{preview.new_categories.join(', ')}</strong></Notice>}
           {preview.rows.length > 0 && (
             <div>

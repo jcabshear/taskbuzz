@@ -10,13 +10,13 @@ import { Button, Card, Checkbox, ChipSelect, cx, ErrorNote, Field, Input, Notice
 import { DispatchPreview, RecipientPicker, type Preview, type Spec } from './jobs/RecipientPicker';
 
 interface Form {
-  title: string; description: string; address_line: string; city: string; region: string; postal_code: string; access_instructions: string; special_instructions: string;
+  title: string; reference: string; description: string; address_line: string; city: string; region: string; postal_code: string; access_instructions: string; special_instructions: string;
   required_specialties: string; internal_notes: string; schedule_type: ScheduleType; scheduled_date: string; scheduled_time: string; scheduled_end_date: string;
   duration_minutes: string; comp_type: CompType; comp_amount: string; urgency: 'normal' | 'urgent'; mode: JobMode; positions_needed: number; allow_backups: boolean;
   response_deadline: string; assigned_user_id: string; category_ids: string[];
 }
 const EMPTY: Form = {
-  title: '', description: '', address_line: '', city: '', region: '', postal_code: '', access_instructions: '', special_instructions: '', required_specialties: '', internal_notes: '',
+  title: '', reference: '', description: '', address_line: '', city: '', region: '', postal_code: '', access_instructions: '', special_instructions: '', required_specialties: '', internal_notes: '',
   schedule_type: 'specific', scheduled_date: '', scheduled_time: '', scheduled_end_date: '', duration_minutes: '', comp_type: 'fixed', comp_amount: '', urgency: 'normal', mode: 'first_to_accept',
   positions_needed: 2, allow_backups: true, response_deadline: '', assigned_user_id: '', category_ids: [],
 };
@@ -24,7 +24,7 @@ const toLocalInput = (ms: number | null) => { if (!ms) return ''; const d = new 
 
 function payload(f: Form, spec: Spec, priority: { on: boolean; minutes: number }) {
   return {
-    title: f.title, description: f.description, address_line: f.address_line, city: f.city, region: f.region, postal_code: f.postal_code, access_instructions: f.access_instructions,
+    title: f.title, reference: f.reference, description: f.description, address_line: f.address_line, city: f.city, region: f.region, postal_code: f.postal_code, access_instructions: f.access_instructions,
     special_instructions: f.special_instructions, required_specialties: f.required_specialties, internal_notes: f.internal_notes, schedule_type: f.schedule_type,
     scheduled_date: f.scheduled_date || null, scheduled_time: f.scheduled_time || null, scheduled_end_date: f.scheduled_end_date || null,
     duration_minutes: f.duration_minutes ? Math.round(Number(f.duration_minutes) * 60) : null, comp_type: f.comp_type,
@@ -78,7 +78,7 @@ export default function JobComposer() {
     const j = existing.data;
     if (!j || loaded) return;
     setF({
-      title: j.title, description: j.description, address_line: j.address_line, city: j.city, region: j.region, postal_code: j.postal_code, access_instructions: j.access_instructions,
+      title: j.title, reference: j.reference ?? '', description: j.description, address_line: j.address_line, city: j.city, region: j.region, postal_code: j.postal_code, access_instructions: j.access_instructions,
       special_instructions: j.special_instructions, required_specialties: j.required_specialties, internal_notes: j.internal_notes, schedule_type: j.schedule_type,
       scheduled_date: j.scheduled_date ?? '', scheduled_time: j.scheduled_time ?? '', scheduled_end_date: j.scheduled_end_date ?? '', duration_minutes: j.duration_minutes ? String(j.duration_minutes / 60) : '',
       comp_type: j.comp_type, comp_amount: j.comp_amount_cents != null ? String(j.comp_amount_cents / 100) : '', urgency: j.urgency, mode: j.mode, positions_needed: j.positions_needed,
@@ -282,7 +282,8 @@ export default function JobComposer() {
                   <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,application/pdf" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate(file); e.target.value = ''; }} />
                 </label>
               </Disclosure>
-              <Disclosure title="Internal notes & options" hint="Never shared with contractors" defaultOpen={!!f.internal_notes}>
+              <Disclosure title="Internal notes & options" hint="Never shared with contractors" defaultOpen={!!(f.internal_notes || f.reference)}>
+                <Field label="Reference" optional hint="A property name or work-order number to tell similar jobs apart. Team only.">{(p) => <Input {...p} {...text('reference')} maxLength={80} placeholder="e.g. 418 Elm · WO-1042" />}</Field>
                 <Field label="Internal notes" optional hint={<span className="inline-flex items-center gap-1"><EyeOff className="size-3" aria-hidden />Visible to your team only. Never included in any text or contractor page.</span>}>{(p) => <Textarea {...p} {...text('internal_notes')} rows={2} />}</Field>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Team member responsible">{(p) => <Select {...p} value={f.assigned_user_id} onChange={(e) => set('assigned_user_id', e.target.value)}><option value="">Me</option>{team.data?.members.map((m: any) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}</Select>}</Field>

@@ -83,7 +83,7 @@ export default function Dashboard() {
       )}
       {d && (
         <div className="space-y-4">
-          {firstRun && <GettingStarted m={m} canWrite={can('jobs.write')} />}
+          {firstRun && can('contractors.write') && <GettingStarted m={m} canWrite={can('jobs.write')} />}
 
           {d.attention.length > 0 && (
             <section className="rounded-lg border border-warning/30 bg-warning-soft p-4 sm:p-5">

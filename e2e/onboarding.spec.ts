@@ -25,9 +25,9 @@ test('contractor onboards from a shared link, consents, and then receives a job'
   await expect(c.getByRole('heading', { name: 'Get jobs by text?' })).toBeVisible();
   const box = c.getByRole('checkbox');
   await expect(box).not.toBeChecked();
-  await expect(c.getByText(/Message frequency varies/)).toBeVisible();
-  await expect(c.getByText(/Reply STOP to unsubscribe/).first()).toBeVisible();
-  await expect(c.getByText(/Consent is not a condition/)).toBeVisible();
+  await expect(c.getByText(/depends on how much work comes up/).first()).toBeVisible();
+  await expect(c.getByText(/reply STOP at any time/).first()).toBeVisible();
+  await expect(c.getByText(/Saying yes is optional/)).toBeVisible();
   await expect(c.getByRole('link', { name: 'Privacy Policy' })).toBeVisible();
   await expect(c.getByRole('link', { name: 'SMS Terms', exact: true })).toBeVisible();
   await expect(c.getByRole('button', { name: 'Agree and finish' })).toBeDisabled();
@@ -90,7 +90,7 @@ test('core screens render on desktop and phone without errors or horizontal scro
   page.on('pageerror', (e) => errors.push(e.message));
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    for (const path of ['/', '/features', '/pricing', '/sms-terms', '/app', '/app/jobs', '/app/jobs?view=calendar', '/app/jobs/new', '/app/contractors', '/app/categories', '/app/messages', '/app/analytics', '/app/settings', '/app/dev']) {
+    for (const path of ['/', '/features', '/pricing', '/sms-terms', '/app', '/app/jobs', '/app/jobs?view=calendar', '/app/jobs/new', '/app/contractors', '/app/categories', '/app/messages', '/app/analytics', '/app/settings', '/app/settings/compliance', '/app/dev']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -108,4 +108,39 @@ test('reduced-motion preference disables animation', async ({ browser }) => {
   const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && (a.effect?.getComputedTiming().duration as number) > 1).length);
   expect(running).toBe(0);
   await ctx.close();
+});
+
+test('every screen has its own title, and keyboard focus follows navigation', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/app');
+  await expect(page).toHaveTitle(/^Dashboard · /);
+  await page.getByRole('link', { name: 'Contractors' }).first().click();
+  await expect(page).toHaveTitle(/^Contractors · /);
+  await expect(page.getByRole('heading', { level: 1, name: 'Contractors' })).toBeFocused();
+  await page.getByRole('link', { name: 'Jobs' }).first().click();
+  await expect(page).toHaveTitle(/^Jobs · /);
+  // tabs follow the arrow-key pattern
+  await page.getByRole('tab', { name: 'Active' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Open' })).toHaveAttribute('aria-selected', 'true');
+  // a menu returns focus to its button on Escape
+  const menu = page.getByRole('button', { name: 'Account menu' }).first();
+  await menu.click();
+  await expect(page.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+});
+
+test('sign-up shows validation errors on the field itself', async ({ page }) => {
+  await page.goto('/signup');
+  await page.getByLabel('Your name').fill('Sam');
+  await page.getByLabel('Business name').fill('Sam Office');
+  await page.getByLabel('Work email').fill(`sam-${Date.now()}@example.test`);
+  await page.getByLabel('Password').fill('short');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  const pw = page.getByLabel('Password');
+  await expect(pw).toHaveAttribute('aria-invalid', 'true');
+  await expect(pw).toBeFocused();
+  await expect(page.getByText('Password must be at least 10 characters.')).toBeVisible();
 });

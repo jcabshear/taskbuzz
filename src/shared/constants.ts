@@ -75,12 +75,13 @@ export const MESSAGE_KIND_LABELS: Record<string, string> = {
  * SMS consent language. Bump the version whenever the text changes: the exact text and version a
  * contractor agreed to are stored with every consent record.
  */
-export const CONSENT_VERSION = '2026-12-01.v1';
-export const consentText = (orgName: string) =>
-  `By checking this box, you agree to receive SMS text messages from TaskBuzz on behalf of ${orgName} about job opportunities, ` +
-  `assignments, scheduling and related notifications at the mobile number provided. Message frequency varies. ` +
-  `Message and data rates may apply. Reply STOP to unsubscribe or HELP for help. Consent is not a condition of purchase ` +
-  `or of working with ${orgName}.`;
+export const CONSENT_VERSION = '2026-12-02.v2';
+/** Plain-language consent. Every required disclosure is kept: who sends, on whose behalf, what, to which number, frequency, rates, STOP, HELP, not a condition. */
+export const consentText = (orgName: string, phone?: string) =>
+  `Yes, text me. I agree to get text messages from TaskBuzz for ${orgName} about job offers, jobs I accept, schedule changes and reminders` +
+  `${phone ? `, sent to ${phone}` : ', sent to the mobile number I gave'}. How many texts depends on how much work comes up. ` +
+  `My phone plan may charge for texts (message and data rates may apply). I can reply STOP at any time to stop the texts, or HELP for help. ` +
+  `Saying yes is optional — I do not have to agree to texts to work with ${orgName}.`;
 
 export const STOP_FOOTER = 'Reply STOP to opt out.';
 export const HELP_REPLY = 'TaskBuzz: job notifications from businesses you work with. Help: taskbuzz.app/contact or support@taskbuzz.app. Msg&data rates may apply. Reply STOP to opt out.';

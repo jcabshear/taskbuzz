@@ -225,6 +225,7 @@ export default function ContractorDetail() {
           <Field label="How and when did they give consent?" hint="For example: “Signed paper consent form on file, 3 Dec 2026.”">{(p) => <Textarea {...p} value={attestation} onChange={(e) => setAttestation(e.target.value)} maxLength={500} data-autofocus />}</Field>
           <p className="text-[13px] text-muted">When possible, send the onboarding link instead — the contractor agrees themselves and the record is stronger.</p>
         </div>
+      {attestation.trim().length < 10 && <p className="mt-2 text-[13px] text-muted">Write at least a short sentence (10+ characters): how and when did they agree?</p>}
       </Modal>
 
       <Confirm open={modal === 'revoke'} onClose={() => setModal(null)} onConfirm={() => consent.mutate({ status: 'revoked' })} loading={consent.isPending} danger confirmLabel="Revoke consent" title="Stop texting this contractor?">

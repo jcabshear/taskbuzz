@@ -13,7 +13,7 @@ const TABS = [
 ];
 
 export interface JobItem {
-  id: string; title: string; status: string; mode: string; urgency: string; city: string; region: string; schedule_type: string; scheduled_date: string | null; scheduled_time: string | null;
+  id: string; title: string; reference?: string; status: string; mode: string; urgency: string; city: string; region: string; schedule_type: string; scheduled_date: string | null; scheduled_time: string | null;
   scheduled_end_date: string | null; comp_type: string; comp_amount_cents: number | null; positions_needed: number; filled_count: number; recipient_count: number; response_count: number;
   interest_count: number; categories: { id: string; name: string }[]; assigned: { id: string; name: string; status: string }[]; assignee_name: string | null;
 }
@@ -30,7 +30,7 @@ function JobRow({ j }: { j: JobItem }) {
   return (
     <Link to={`/app/jobs/${j.id}`} className="flex items-center gap-3 px-4 py-3.5 text-ink no-underline transition-colors hover:bg-canvas sm:gap-4">
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2"><span className="truncate text-[15px] font-medium">{j.title}</span>{j.urgency === 'urgent' && <span className="shrink-0 rounded-full bg-danger-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase text-danger">Urgent</span>}</div>
+        <div className="flex items-center gap-2"><span className="truncate text-[15px] font-medium">{j.title}</span>{j.reference && <span className="shrink-0 rounded bg-line-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-soft">{j.reference}</span>}{j.urgency === 'urgent' && <span className="shrink-0 rounded-full bg-danger-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase text-danger">Urgent</span>}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted">
           <span>{whenShort(j)}</span>
           {(j.city || j.region) && <span className="inline-flex items-center gap-1"><MapPin className="size-3" aria-hidden />{[j.city, j.region].filter(Boolean).join(', ')}</span>}

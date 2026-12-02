@@ -95,7 +95,7 @@ insights.get('/analytics', async (c) => {
         AVG(CASE WHEN j.first_response_at IS NOT NULL THEN j.first_response_at - j.published_at END) AS avg_first_response_ms,
         AVG(CASE WHEN j.filled_at IS NOT NULL THEN j.filled_at - j.published_at END) AS avg_assignment_ms
        FROM ${J}`).bind(...binds).first<Record<string, number | null>>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM jobs j WHERE j.org_id = ?1 AND j.created_at >= ?2 AND j.created_at < ?3`).bind(o.id, start, end).first<{ n: number }>(),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM jobs j WHERE j.org_id = ?1 AND j.created_at >= ?2 AND j.created_at < ?3 ${jf.map((f) => `AND ${f}`).join(' ')}`).bind(...binds.slice(0, 3 + jf.length)).first<{ n: number }>(),
     all(`SELECT k.id, k.name, COUNT(*) AS jobs, SUM(CASE WHEN j.filled_at IS NOT NULL OR j.status IN ('assigned','in_progress','completed') THEN 1 ELSE 0 END) AS filled
          FROM job_categories jc JOIN categories k ON k.id = jc.category_id JOIN jobs j ON j.id = jc.job_id WHERE j.org_id = ?1 AND j.published_at >= ?2 AND j.published_at < ?3 ${jf.map((f) => `AND ${f}`).join(' ')} GROUP BY k.id ORDER BY jobs DESC LIMIT 20`),
     all(`SELECT u.id, u.name, COUNT(*) AS jobs, SUM(CASE WHEN j.filled_at IS NOT NULL OR j.status IN ('assigned','in_progress','completed') THEN 1 ELSE 0 END) AS filled

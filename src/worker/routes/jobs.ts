@@ -19,7 +19,7 @@ const recipientSpec = z.object({
   service_area: z.string().trim().max(80).optional(), only_available: z.boolean().optional(),
 });
 export const jobFields = z.object({
-  title: z.string().trim().min(1, 'is required').max(120),
+  title: z.string().trim().min(1, 'is required').max(120), reference: str(80),
   description: str(4000), address_line: str(200), city: str(80), region: str(40), postal_code: str(12),
   access_instructions: str(1000), special_instructions: str(2000), required_specialties: str(300), internal_notes: str(4000),
   schedule_type: z.enum(['specific', 'flexible', 'range', 'asap', 'coordinate']),
@@ -35,7 +35,7 @@ export const jobFields = z.object({
 }).partial();
 type JobInput = z.infer<typeof jobFields>;
 
-const COLS = ['title', 'description', 'address_line', 'city', 'region', 'postal_code', 'access_instructions', 'special_instructions', 'required_specialties', 'internal_notes',
+const COLS = ['title', 'reference', 'description', 'address_line', 'city', 'region', 'postal_code', 'access_instructions', 'special_instructions', 'required_specialties', 'internal_notes',
   'schedule_type', 'scheduled_date', 'scheduled_time', 'scheduled_end_date', 'duration_minutes', 'comp_type', 'comp_amount_cents', 'urgency', 'mode', 'positions_needed', 'response_deadline_at', 'assigned_user_id'] as const;
 
 /** Merge input over the current row and apply the rules that keep a job internally consistent. */
@@ -58,7 +58,7 @@ function normalize(org: OrgRow, cur: Partial<JobRow>, b: JobInput): Record<strin
   if (mode === 'first_to_accept' || mode === 'direct') j.positions_needed = 1;
   j.positions_needed = Math.max(1, Number(j.positions_needed ?? 1));
   j.urgency = j.urgency ?? 'normal';
-  for (const k of ['description', 'address_line', 'city', 'region', 'postal_code', 'access_instructions', 'special_instructions', 'required_specialties', 'internal_notes']) j[k] = j[k] ?? '';
+  for (const k of ['reference', 'description', 'address_line', 'city', 'region', 'postal_code', 'access_instructions', 'special_instructions', 'required_specialties', 'internal_notes']) j[k] = j[k] ?? '';
   return j;
 }
 
@@ -79,7 +79,7 @@ function categoryStmts(env: Env, orgId: string, jobId: string, ids: string[]) {
   ];
 }
 
-const LIST_SELECT = `SELECT j.id, j.title, j.status, j.mode, j.urgency, j.city, j.region, j.schedule_type, j.scheduled_date, j.scheduled_time, j.scheduled_end_date, j.scheduled_at,
+const LIST_SELECT = `SELECT j.id, j.title, j.reference, j.status, j.mode, j.urgency, j.city, j.region, j.schedule_type, j.scheduled_date, j.scheduled_time, j.scheduled_end_date, j.scheduled_at,
   j.comp_type, j.comp_amount_cents, j.positions_needed, j.filled_count, j.published_at, j.created_at, j.response_deadline_at, j.assigned_user_id, j.archived_at,
   (SELECT json_group_array(json_object('id', k.id, 'name', k.name)) FROM job_categories jc JOIN categories k ON k.id = jc.category_id WHERE jc.job_id = j.id) AS categories,
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.wave > 0) AS recipient_count,
@@ -113,7 +113,7 @@ jobs.get('/', async (c) => {
   else if (status) where.push(`j.status = ${add(status)}`);
   if (c.req.query('archived') === '1') where.push('j.archived_at IS NOT NULL'); else where.push('j.archived_at IS NULL');
   const q = c.req.query('q')?.trim();
-  if (q) { const like = add(`%${escapeLike(q)}%`); where.push(`(j.title LIKE ${like} ESCAPE '\\' OR j.address_line LIKE ${like} ESCAPE '\\' OR j.city LIKE ${like} ESCAPE '\\')`); }
+  if (q) { const like = add(`%${escapeLike(q)}%`); where.push(`(j.title LIKE ${like} ESCAPE '\\' OR j.reference LIKE ${like} ESCAPE '\\' OR j.address_line LIKE ${like} ESCAPE '\\' OR j.city LIKE ${like} ESCAPE '\\')`); }
   const cat = c.req.query('category');
   if (cat) where.push(`EXISTS (SELECT 1 FROM job_categories jc WHERE jc.job_id = j.id AND jc.category_id = ${add(cat)})`);
   const assignee = c.req.query('assignee');

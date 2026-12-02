@@ -137,6 +137,16 @@ describe('CSV import', () => {
     expect((await a.client.get('/api/contractors?area=78701')).data.total).toBe(1);
   });
 
+  it('lets the reviewer remap or ignore columns', async () => {
+    const a = await signup();
+    const file = 'Vendor,Cell,Trade,Region\nPat Vendor,512-555-0177,Plumbing,North Austin';
+    const guess = await a.client.post('/api/contractors/import', { csv: file, dry_run: true });
+    expect(guess.data.columns.map((c: any) => [c.header, c.field])).toEqual([['Vendor', null], ['Cell', 'phone'], ['Trade', 'categories'], ['Region', null]]);
+    const res = await a.client.post('/api/contractors/import', { csv: file, mapping: { Vendor: 'name', Region: 'service_areas', Trade: '' } });
+    expect(res.data).toMatchObject({ created: 1, columns_ignored: ['Trade'] });
+    expect((await a.client.get('/api/contractors')).data.items[0]).toMatchObject({ first_name: 'Pat', last_name: 'Vendor', service_areas: 'North Austin', categories: [] });
+  });
+
   it('exports contractors as CSV and neutralises spreadsheet formulas', async () => {
     const a = await signup();
     const plain = await a.client.post('/api/contractors', { company: 'Acme Plumbing LLC', phone: '5125550114' });
@@ -161,9 +171,11 @@ describe('contractor onboarding and consent', () => {
     expect(res.status).toBe(200);
     expect(data.org.name).toBe(a.orgName);
     expect(data.categories.length).toBeGreaterThan(10);
-    expect(data.consent.text).toContain('Reply STOP to unsubscribe');
-    expect(data.consent.text).toContain('Message and data rates may apply');
-    expect(data.consent.text).toContain('Consent is not a condition');
+    expect(data.consent.text).toMatch(/reply STOP at any time/);
+    expect(data.consent.text).toMatch(/HELP for help/);
+    expect(data.consent.text).toMatch(/depends on how much work/);          // frequency disclosure
+    expect(data.consent.text).toContain('message and data rates may apply');
+    expect(data.consent.text).toMatch(/optional .* do not have to agree/);
     expect(data.consent.text).toContain(a.orgName);
     expect(res.headers.get('x-robots-tag')).toContain('noindex');
     expect(res.headers.get('cache-control')).toBe('no-store');
@@ -180,7 +192,8 @@ describe('contractor onboarding and consent', () => {
     expect(c).toMatchObject({ first_name: 'Nora', sms_consent: 'granted', onboarding_status: 'completed', insurance_status: 'insured' });
     const led = await one('SELECT * FROM sms_consents WHERE contractor_id = ?', c.id);
     expect(led).toMatchObject({ status: 'granted', source: 'onboarding_form', language_version: CONSENT_VERSION, ip: '203.0.113.9', user_agent: 'TestPhone/1.0', phone: p });
-    expect(led.consent_text).toContain('Reply STOP');
+    expect(led.consent_text).toContain('reply STOP');
+    expect(led.consent_text).toContain(`(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}`);   // the stored wording names the exact number
     expect(led.created_at).toBeGreaterThan(Date.now() - 10_000);
     const msgs = await messagesFor('contractor_id = ?', c.id);
     expect(msgs.length).toBe(1);
@@ -269,6 +282,18 @@ describe('contractor onboarding and consent', () => {
     expect((await raw('PATCH', `/api/public/profile/${pt}`, { body: { sms_consent: true, consent_version: CONSENT_VERSION } })).status).toBe(200);
     expect((await one('SELECT sms_consent FROM contractors WHERE id = ?', c.id)).sms_consent).toBe('granted');
     expect((await raw('GET', `/api/public/profile/${'q'.repeat(22)}`)).status).toBe(404);
+    // the profile lists their own jobs with their own links, and an owner can pull a consent report
+    const jobId = (await a.client.post('/api/jobs', { title: 'Profile job', schedule_type: 'asap' })).data.id;
+    await a.client.patch(`/api/contractors/${c.id}`, { availability: 'available' });
+    await a.client.post(`/api/jobs/${jobId}/publish`, { spec: { type: 'all' } });
+    const again = (await (await raw('GET', `/api/public/profile/${pt}`)).json()) as any;
+    expect(again.jobs).toEqual([expect.objectContaining({ title: 'Profile job', kind: 'open', url: expect.stringMatching(/^\/j\/[\w-]{22}$/) })]);
+    const comp = await a.client.get('/api/org/compliance');
+    expect(comp.data.counts).toMatchObject({ total: 1, granted: 1 });
+    expect(comp.data.granted_by_source).toEqual([{ source: 'profile_page', n: 1 }]);
+    const report = await a.client.get('/api/org/consent-report.csv');
+    expect(report.data).toContain('onboarding_form');
+    expect(report.data).toContain('profile_page');
     void db;
   });
 });

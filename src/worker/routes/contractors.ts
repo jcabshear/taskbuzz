@@ -153,11 +153,13 @@ const HEADER_ALIASES: Record<string, string> = {
 /** CSV import. `dry_run` returns exactly what would happen. Imported contractors never receive SMS consent. */
 contractors.post('/import', requireCap('contractors.write'), async (c) => {
   const o = c.get('org');
-  const b = await body(c, z.object({ csv: z.string().max(2_000_000), dry_run: z.boolean().default(false), create_categories: z.boolean().default(true) }));
+  const b = await body(c, z.object({ csv: z.string().max(2_000_000), dry_run: z.boolean().default(false), create_categories: z.boolean().default(true), mapping: z.record(z.string(), z.string().nullable()).optional() }));
   const rows = parseCsv(b.csv);
   if (rows.length < 2) throw bad('The file needs a header row and at least one contractor.');
   if (rows.length > 2001) throw bad('Import up to 2,000 contractors at a time.');
-  const header = rows[0]!.map((h) => HEADER_ALIASES[h.trim().toLowerCase()] ?? null);
+  const FIELDS = new Set(Object.values(HEADER_ALIASES));
+  // An explicit mapping from the review screen wins over our guess; '' / null means "ignore this column".
+  const header = rows[0]!.map((h) => { const m = b.mapping?.[h.trim()]; if (m !== undefined) return m && FIELDS.has(m) ? m : null; return HEADER_ALIASES[h.trim().toLowerCase()] ?? null; });
   if (!header.some((h) => h === 'phone' || h === 'name' || h === 'first_name' || h === 'email')) throw bad('We could not find a name, phone or email column. Check the header row.');
   const [existing, cats] = await Promise.all([
     c.env.DB.prepare('SELECT phone FROM contractors WHERE org_id = ? AND archived_at IS NULL AND phone IS NOT NULL').bind(o.id).all<{ phone: string }>(),
@@ -207,7 +209,7 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     for (let i = 0; i < stmts.length; i += 90) await c.env.DB.batch(stmts.slice(i, i + 90));
     await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'contractors.imported', data: { created } });
   }
-  return c.json({ dry_run: b.dry_run, created, skipped: report.length - created, new_categories: newCats, rows: report.filter((r) => r.status === 'skip').slice(0, 200), columns_recognized: header.filter(Boolean), columns_ignored: ignored });
+  return c.json({ dry_run: b.dry_run, created, skipped: report.length - created, new_categories: newCats, rows: report.filter((r) => r.status === 'skip').slice(0, 200), columns_recognized: header.filter(Boolean), columns_ignored: ignored, columns: rows[0]!.map((h, i) => ({ header: h.trim(), field: header[i], sample: rows[1]?.[i]?.trim() ?? '' })) });
 });
 
 contractors.post('/bulk', requireCap('contractors.write'), async (c) => {

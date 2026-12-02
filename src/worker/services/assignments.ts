@@ -50,7 +50,7 @@ export function publicState(r: RecipientCtx, job: JobRow, org: OrgRow, t = Date.
   if (job.status === 'expired' || job.status === 'draft') return { state: 'expired', actions: [] };
   if (job.status === 'completed') return { state: 'filled', actions: [] };
   if (job.status === 'assigned' || job.status === 'in_progress') {
-    return { state: 'filled', actions: job.allow_backups && job.status === 'assigned' && r.response_status !== 'backup' ? ['backup'] : [] };
+    return { state: 'filled', actions: r.response_status === 'backup' ? ['leave_backup'] : job.allow_backups && job.status === 'assigned' ? ['backup'] : [] };
   }
   if (job.response_deadline_at && job.response_deadline_at <= t) return { state: 'expired', actions: [] };
   // open / partially_filled
@@ -149,7 +149,7 @@ async function afterAssignment(env: Env, ctx: Ctx, org: OrgRow, jobId: string, c
   }
 }
 
-export type RespondAction = 'accept' | 'decline' | 'interested' | 'quote' | 'backup' | 'withdraw' | 'reconfirm';
+export type RespondAction = 'accept' | 'decline' | 'interested' | 'quote' | 'backup' | 'leave_backup' | 'withdraw' | 'reconfirm';
 export interface RespondResult { ok: boolean; outcome: string; message: string }
 
 /** Contractor acting on their personal link. Always an explicit POST; a GET never changes anything. */
@@ -214,6 +214,9 @@ export async function respond(env: Env, ctx: Ctx, token: string, action: Respond
     case 'backup':
       await env.DB.batch([setStatus('backup').bind('backup', t, r.id), history('backup'), act('response.backup', `${name} joined the backup list`), ...touch]);
       return { ok: true, outcome: 'backup', message: 'You are on the backup list. We will text you if the job opens up.' };
+    case 'leave_backup':
+      await env.DB.batch([setStatus('pending').bind('pending', t, r.id), history('left_backup'), act('response.left_backup', `${name} left the backup list`), ...touch]);
+      return { ok: true, outcome: 'pending', message: 'You are off the backup list.' };
     case 'reconfirm':
       await env.DB.batch([
         env.DB.prepare(`UPDATE job_assignments SET status = 'confirmed', confirmed_version = ? WHERE id = ? AND status = 'needs_reconfirmation'`).bind(job.details_version, r.a_id),
@@ -279,6 +282,18 @@ export async function staffAssign(env: Env, ctx: Ctx, org: OrgRow, jobId: string
   const res = await createAssignment(env, org, job, { recipientId: rid, contractorId: c.id, contractorName: name, contractorPhone: c.sms_consent === 'granted' ? c.phone : null, source, userId, viaToken: false });
   if (!res.created) throw conflict('This job is already filled, or this contractor is already assigned.', 'job_full');
   await afterAssignment(env, ctx, org, job.id, c.id, name, res.messageIds, false);
+  // Contractors who offered to do it deserve an answer. One short text each, once, only when the job is now full.
+  if (job.mode === 'manual') {
+    const now = (await env.DB.prepare('SELECT filled_count, positions_needed FROM jobs WHERE id = ?').bind(job.id).first<{ filled_count: number; positions_needed: number }>())!;
+    if (now.filled_count >= now.positions_needed) {
+      const others = await env.DB.prepare(
+        `SELECT r.id, r.contractor_id, c.phone FROM job_recipients r JOIN contractors c ON c.id = r.contractor_id
+         WHERE r.job_id = ? AND r.response_status IN ('interested','quote_submitted') AND c.sms_consent = 'granted' AND c.phone IS NOT NULL AND c.archived_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM job_assignments a WHERE a.job_id = r.job_id AND a.contractor_id = r.contractor_id AND a.status <> 'canceled')`).bind(job.id).all<{ id: string; contractor_id: string; phone: string }>();
+      const qs = others.results.map((o) => queueStmt(env, { org, contractorId: o.contractor_id, toPhone: o.phone, kind: 'job_filled', body: `TaskBuzz: ${org.name} chose another contractor for "${job.title}". Thanks for responding - we'll keep you in mind for the next one.`, jobId: job.id, recipientId: o.id, dedupeKey: `notchosen:${o.id}`, createdBy: userId }));
+      if (qs.length) { await env.DB.batch(qs.map((q) => q.stmt)); await enqueue(env, ctx, qs.map((q) => q.id)); }
+    }
+  }
   return { assignment_id: res.assignmentId };
 }
 

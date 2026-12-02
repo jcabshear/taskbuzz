@@ -168,7 +168,11 @@ auth.post('/verify-email', async (c) => {
   const b = await body(c, z.object({ token: z.string().max(100) }));
   const row = await c.env.DB.prepare(`UPDATE auth_tokens SET used_at = ?1 WHERE id = ?2 AND kind = 'verify_email' AND used_at IS NULL AND expires_at > ?1 RETURNING user_id`)
     .bind(Date.now(), await sha256Hex(b.token)).first<{ user_id: string }>();
-  if (!row) throw bad('This confirmation link is invalid or has expired. Request a new one from your account.', 'invalid_token');
+  if (!row) {
+    const used = await c.env.DB.prepare(`SELECT u.email_verified_at FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.kind = 'verify_email'`).bind(await sha256Hex(b.token)).first<{ email_verified_at: number | null }>();
+    if (used?.email_verified_at) return c.json({ ok: true, already: true });
+    throw bad('This confirmation link is invalid or has expired. Request a new one from your account.', 'invalid_token');
+  }
   await c.env.DB.prepare('UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?').bind(Date.now(), row.user_id).run();
   return c.json({ ok: true });
 });
