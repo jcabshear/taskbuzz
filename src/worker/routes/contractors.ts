@@ -19,16 +19,29 @@ const contractorFields = z.object({
   availability: z.enum(['available', 'unavailable']), availability_note: str(200),
   preferred_contact: z.enum(['sms', 'email', 'phone']), notes: str(4000),
   insurance_status: z.enum(['unknown', 'insured', 'not_insured', 'expired']), insurance_expires_on: date.nullable().or(z.literal('')),
-  license_info: str(300), is_active: z.boolean(), is_preferred: z.boolean(),
+  license_info: str(300), is_active: z.boolean(), is_preferred: z.boolean(), preferred_category_ids: idList,
   category_ids: idList,
 }).partial();
 
 const normAreas = (s: string | undefined) => (s === undefined ? undefined : csvList(s).join(', '));
 
 async function setCategories(env: Env, orgId: string, contractorId: string, categoryIds: string[]): Promise<D1PreparedStatement[]> {
-  const stmts = [env.DB.prepare('DELETE FROM contractor_categories WHERE contractor_id = ?').bind(contractorId)];
+  const keep = [...new Set(categoryIds)];
+  // Remove only what was deselected, so a category that stays keeps its "preferred" star.
+  const stmts = [keep.length
+    ? env.DB.prepare(`DELETE FROM contractor_categories WHERE contractor_id = ? AND category_id NOT IN (${keep.map(() => '?').join(',')})`).bind(contractorId, ...keep)
+    : env.DB.prepare('DELETE FROM contractor_categories WHERE contractor_id = ?').bind(contractorId)];
   // The sub-select guarantees a category from another organisation can never be attached.
   for (const cid of [...new Set(categoryIds)]) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO contractor_categories (contractor_id, category_id) SELECT ?, id FROM categories WHERE id = ? AND org_id = ? AND archived_at IS NULL').bind(contractorId, cid, orgId));
+  return stmts;
+}
+
+function preferredCategoryStmts(env: Env, orgId: string, contractorId: string, ids: string[] | undefined): D1PreparedStatement[] {
+  if (ids === undefined) return [];
+  const scope = 'contractor_id = ?1 AND contractor_id IN (SELECT id FROM contractors WHERE org_id = ?2)';
+  const stmts = [env.DB.prepare(`UPDATE contractor_categories SET is_preferred = 0 WHERE ${scope}`).bind(contractorId, orgId)];
+  const set = [...new Set(ids)];
+  if (set.length) stmts.push(env.DB.prepare(`UPDATE contractor_categories SET is_preferred = 1 WHERE ${scope} AND category_id IN (${set.map((_, i) => `?${i + 3}`).join(',')})`).bind(contractorId, orgId, ...set));
   return stmts;
 }
 
@@ -57,11 +70,12 @@ contractors.get('/', async (c) => {
   }
   const cat = c.req.query('category');
   if (cat) where.push(`EXISTS (SELECT 1 FROM contractor_categories cc WHERE cc.contractor_id = c.id AND cc.category_id = ${add(cat)})`);
+  // Preferred = starred overall, or starred for the category being viewed (or for any category when none is chosen).
+  if (c.req.query('preferred') === '1') where.push(`(c.is_preferred = 1 OR EXISTS (SELECT 1 FROM contractor_categories pc WHERE pc.contractor_id = c.id AND pc.is_preferred = 1${cat ? ` AND pc.category_id = ${add(cat)}` : ''}))`);
   const avail = c.req.query('availability');
   if (avail === 'available' || avail === 'unavailable') where.push(`c.availability = ${add(avail)}`);
   const area = c.req.query('area')?.trim();
   if (area) where.push(`c.service_areas LIKE ${add(`%${escapeLike(area)}%`)} ESCAPE '\\'`);
-  if (c.req.query('preferred') === '1') where.push('c.is_preferred = 1');
   const ins = c.req.query('insurance');
   if (ins === 'expiring') where.push(`c.insurance_expires_on IS NOT NULL AND c.insurance_expires_on <= ${add(localDate(Date.now() + 30 * 86400_000, o.timezone))}`);
   else if (ins) where.push(`c.insurance_status = ${add(ins)}`);
@@ -77,7 +91,7 @@ contractors.get('/', async (c) => {
     c.env.DB.prepare(
       `SELECT c.id, c.first_name, c.last_name, c.company, c.phone, c.email, c.service_areas, c.availability, c.insurance_status, c.insurance_expires_on,
               c.onboarding_status, c.sms_consent, c.is_active, c.is_preferred, c.archived_at, c.last_active_at, c.created_at, ${STATUS_SQL} AS status,
-              (SELECT json_group_array(json_object('id', k.id, 'name', k.name)) FROM contractor_categories cc JOIN categories k ON k.id = cc.category_id WHERE cc.contractor_id = c.id AND k.archived_at IS NULL) AS categories,
+              (SELECT json_group_array(json_object('id', k.id, 'name', k.name, 'preferred', cc.is_preferred)) FROM contractor_categories cc JOIN categories k ON k.id = cc.category_id WHERE cc.contractor_id = c.id AND k.archived_at IS NULL) AS categories,
               (SELECT COUNT(*) FROM job_recipients r WHERE r.contractor_id = c.id AND r.wave > 0) AS invited,
               (SELECT COUNT(*) FROM job_assignments a WHERE a.contractor_id = c.id AND a.status <> 'canceled') AS accepted
        ${sql} ORDER BY ${sort} LIMIT ${size} OFFSET ${offset}`).bind(...binds).all<Record<string, unknown>>(),
@@ -130,6 +144,7 @@ async function insertContractor(env: Env, org: OrgRow, userId: string | null, f:
       .bind(id, org.id, f.first_name ?? '', f.last_name ?? '', f.company ?? '', phone, f.email || null, f.specialties ?? '', normAreas(f.service_areas) ?? '', f.availability ?? 'available', f.availability_note ?? '',
         f.preferred_contact ?? 'sms', f.notes ?? '', f.insurance_status ?? 'unknown', f.insurance_expires_on || null, f.license_info ?? '', f.is_active === false ? 0 : 1, f.is_preferred ? 1 : 0, t, t),
     ...(await setCategories(env, org.id, id, f.category_ids ?? [])).slice(1),
+    ...preferredCategoryStmts(env, org.id, id, f.preferred_category_ids),
     activityStmt(env, { orgId: org.id, contractorId: id, actorType: userId ? 'user' : 'system', actorId: userId, action: 'contractor.created', summary: `Added to the directory (${source})`, at: t }),
   ]);
   return id;
@@ -267,7 +282,7 @@ contractors.get('/:id', async (c) => {
   const o = c.get('org'), id = c.req.param('id');
   const row = await loadContractor(c.env, o, id);
   const [cats, consents, docs, jobs, activity, stats] = await Promise.all([
-    c.env.DB.prepare('SELECT k.id, k.name FROM contractor_categories cc JOIN categories k ON k.id = cc.category_id WHERE cc.contractor_id = ? AND k.archived_at IS NULL ORDER BY k.name').bind(id).all(),
+    c.env.DB.prepare('SELECT k.id, k.name, cc.is_preferred AS preferred FROM contractor_categories cc JOIN categories k ON k.id = cc.category_id WHERE cc.contractor_id = ? AND k.archived_at IS NULL ORDER BY k.name').bind(id).all(),
     c.env.DB.prepare('SELECT status, source, language_version, consent_text, created_at FROM sms_consents WHERE contractor_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 20').bind(id, o.id).all(),
     c.env.DB.prepare('SELECT id, kind, filename, size, expires_on, created_at FROM contractor_documents WHERE contractor_id = ? AND org_id = ? ORDER BY created_at DESC').bind(id, o.id).all(),
     c.env.DB.prepare(
@@ -318,6 +333,7 @@ contractors.patch('/:id', requireCap('contractors.write'), async (c) => {
   const entries = Object.entries(cols).filter(([, v]) => v !== undefined);
   if (entries.length) stmts.unshift(c.env.DB.prepare(`UPDATE contractors SET ${entries.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND org_id = ?`).bind(...entries.map(([, v]) => v), t, id, o.id));
   if (b.category_ids) stmts.push(...(await setCategories(c.env, o.id, id, b.category_ids)));
+  stmts.push(...preferredCategoryStmts(c.env, o.id, id, b.preferred_category_ids));
   if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ ok: true });
 });
@@ -454,6 +470,7 @@ categories.post('/:id/merge', requireCap('contractors.write'), async (c) => {
   if (both.results.length !== 2) throw notFound('Category not found');
   await c.env.DB.batch([
     c.env.DB.prepare('INSERT OR IGNORE INTO contractor_categories (contractor_id, category_id) SELECT contractor_id, ? FROM contractor_categories WHERE category_id = ?').bind(b.into, id),
+    c.env.DB.prepare('UPDATE contractor_categories SET is_preferred = 1 WHERE category_id = ?1 AND contractor_id IN (SELECT contractor_id FROM contractor_categories WHERE category_id = ?2 AND is_preferred = 1)').bind(b.into, id),
     c.env.DB.prepare('DELETE FROM contractor_categories WHERE category_id = ?').bind(id),
     c.env.DB.prepare('INSERT OR IGNORE INTO job_categories (job_id, category_id) SELECT job_id, ? FROM job_categories WHERE category_id = ?').bind(b.into, id),
     c.env.DB.prepare('DELETE FROM job_categories WHERE category_id = ?').bind(id),

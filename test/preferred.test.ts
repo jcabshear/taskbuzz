@@ -69,4 +69,59 @@ describe('preferred contractors', () => {
     expect(res.status).toBe(400);
     expect(res.data.error.code).toBe('no_recipients');
   });
+
+  it('per-category stars: preferred for plumbing is not preferred for cleaning', async () => {
+    const a = await signup();
+    const cleaning = await categoryId(a, 'House cleaning'), plumbing = await categoryId(a, 'Plumbing');
+    const both = await addContractor(a, { first: 'Both', categoryIds: [cleaning, plumbing] });       // starred for plumbing only
+    const cleaner = await addContractor(a, { first: 'Cleaner', categoryIds: [cleaning] });           // starred for cleaning
+    const overall = await addContractor(a, { first: 'Overall', categoryIds: [cleaning, plumbing] }); // starred overall
+    const plain = await addContractor(a, { first: 'Plain', categoryIds: [cleaning, plumbing] });
+    await a.client.patch(`/api/contractors/${both.id}`, { preferred_category_ids: [plumbing] });
+    await a.client.patch(`/api/contractors/${cleaner.id}`, { preferred_category_ids: [cleaning] });
+    await a.client.patch(`/api/contractors/${overall.id}`, { is_preferred: true });
+
+    const eligible = async (spec: Record<string, unknown>) => {
+      const job = await createJob(a);
+      return (await a.client.post(`/api/jobs/${job}/preview`, { spec })).data.eligible.map((e: any) => e.id).sort();
+    };
+    expect(await eligible({ type: 'categories', category_ids: [cleaning], preferred_only: true })).toEqual([cleaner.id, overall.id].sort());
+    expect(await eligible({ type: 'categories', category_ids: [plumbing], preferred_only: true })).toEqual([both.id, overall.id].sort());
+    expect(await eligible({ type: 'all', preferred_only: true })).toEqual([both.id, cleaner.id, overall.id].sort());
+    expect(await eligible({ type: 'categories', category_ids: [cleaning] })).toContain(plain.id);
+
+    // directory: the filter follows the category being viewed; each chip says whether it is starred
+    const ids = async (q: string) => (await a.client.get(`/api/contractors?preferred=1${q}`)).data.items.map((x: any) => x.id).sort();
+    expect(await ids('')).toEqual([both.id, cleaner.id, overall.id].sort());
+    expect(await ids(`&category=${cleaning}`)).toEqual([cleaner.id, overall.id].sort());
+    const detail = (await a.client.get(`/api/contractors/${both.id}`)).data;
+    expect(detail.categories.find((k: any) => k.id === plumbing).preferred).toBe(1);
+    expect(detail.categories.find((k: any) => k.id === cleaning).preferred).toBe(0);
+
+    // editing categories keeps the star on a category that stays, and drops it with a category that goes
+    await a.client.patch(`/api/contractors/${both.id}`, { category_ids: [plumbing] });
+    expect((await a.client.get(`/api/contractors/${both.id}`)).data.categories).toEqual([expect.objectContaining({ id: plumbing, preferred: 1 })]);
+    // a star cannot be put on a category the contractor is not in, or on another organization's contractor
+    await a.client.patch(`/api/contractors/${cleaner.id}`, { preferred_category_ids: [plumbing] });
+    expect((await a.client.get(`/api/contractors/${cleaner.id}`)).data.categories).toEqual([expect.objectContaining({ id: cleaning, preferred: 0 })]);
+    const other = await signup();
+    expect((await other.client.patch(`/api/contractors/${both.id}`, { preferred_category_ids: [] })).status).toBe(404);
+    expect((await a.client.get(`/api/contractors/${both.id}`)).data.categories[0].preferred).toBe(1);
+
+    // merging categories carries the star across
+    const deep = await categoryId(a, 'Deep cleaning');
+    await a.client.patch(`/api/contractors/${both.id}`, { category_ids: [plumbing, deep] });
+    await a.client.post(`/api/categories/${plumbing}/merge`, { into: deep });
+    expect((await a.client.get(`/api/contractors/${both.id}`)).data.categories).toEqual([expect.objectContaining({ id: deep, preferred: 1 })]);
+  });
+
+  it('a contractor can be starred when they are added', async () => {
+    const a = await signup();
+    const cleaning = await categoryId(a, 'House cleaning');
+    const res = await a.client.post('/api/contractors', { first_name: 'New', last_name: 'Fave', phone: '5125550166', category_ids: [cleaning], is_preferred: true, preferred_category_ids: [cleaning] });
+    expect(res.status).toBe(201);
+    const d = (await a.client.get(`/api/contractors/${res.data.id}`)).data;
+    expect(d.is_preferred).toBe(1);
+    expect(d.categories[0].preferred).toBe(1);
+  });
 });

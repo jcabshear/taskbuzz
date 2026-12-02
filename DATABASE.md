@@ -1,7 +1,7 @@
 # Database
 
 Cloudflare D1 (SQLite). Schema: [`migrations/0001_initial.sql`](migrations/0001_initial.sql), which is
-commented table by table and is the source of truth, plus `0002_job_reference.sql` (adds `jobs.reference`) and `0003_preferred_contractors.sql` (adds `contractors.is_preferred`).
+commented table by table and is the source of truth, plus `0002_job_reference.sql` (adds `jobs.reference`) `0003_preferred_contractors.sql` (adds `contractors.is_preferred`) and `0004_preferred_per_category.sql` (adds `contractor_categories.is_preferred`).
 
 ## Conventions
 

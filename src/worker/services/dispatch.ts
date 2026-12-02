@@ -40,7 +40,6 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
 /** Who would receive this job, and who is left out and why. Pure read; used by both preview and publish. */
 export async function resolveRecipients(env: Env, org: OrgRow, spec: RecipientSpec, opts: { jobId?: string } = {}) {
   const where = ['c.org_id = ?1', 'c.archived_at IS NULL'];
-  if (spec.preferred_only) where.push('c.is_preferred = 1');
   const binds: unknown[] = [org.id, senderKey(org)];
   const inList = (ids: string[]) => ids.map((id) => { binds.push(id); return `?${binds.length}`; }).join(',');
   if (spec.type === 'categories') {
@@ -53,6 +52,12 @@ export async function resolveRecipients(env: Env, org: OrgRow, spec: RecipientSp
     if (!spec.group_id) return { eligible: [], excluded: [] };
     binds.push(spec.group_id);
     where.push(`c.id IN (SELECT gm.contractor_id FROM contractor_group_members gm JOIN contractor_groups g ON g.id = gm.group_id WHERE g.org_id = ?1 AND g.id = ?${binds.length})`);
+  }
+  if (spec.preferred_only) {
+    // Starred overall, or starred for (one of) the categories this job is going to. With no category in play
+    // (everyone / hand-picked / a group), a star on any category counts.
+    const scoped = spec.type === 'categories' && spec.category_ids?.length ? ` AND pc.category_id IN (${inList(spec.category_ids)})` : '';
+    where.push(`(c.is_preferred = 1 OR EXISTS (SELECT 1 FROM contractor_categories pc WHERE pc.contractor_id = c.id AND pc.is_preferred = 1${scoped}))`);
   }
   // DISTINCT by construction: one row per contractor, however many selected categories they match.
   const rows = await env.DB.prepare(

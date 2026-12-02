@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDateTime, formatPhone, formatSpan, timeAgo, whenShort } from '../../lib/format';
-import { Avatar, Badge, Button, Card, CardHeader, ChipSelect, Confirm, ContractorStatusBadge, EmptyState, ErrorNote, Field, JobStatusBadge, Modal, Notice, PageHeader, ResponseBadge, Skeleton, Stat, Textarea, useCopy, useToast, Input } from '../../ui';
+import { Avatar, Badge, Button, Card, CardHeader, ChipSelect, Confirm, ContractorStatusBadge, EmptyState, ErrorNote, Field, JobStatusBadge, Modal, Notice, PageHeader, ResponseBadge, Skeleton, Stat, Textarea, useCopy, useToast, Input, cx } from '../../ui';
 import { ContractorFormModal, useCategories } from './contractors/ContractorForm';
 
 const SOURCE: Record<string, string> = {
@@ -41,6 +41,7 @@ export default function ContractorDetail() {
   const archive = useMutation({ mutationFn: (archived: boolean) => api.post(`/contractors/${id}/archive`, { archived }), onSuccess: (_d, a) => { refresh(); toast(a ? 'Contractor archived' : 'Contractor restored'); setModal(null); }, onError: fail });
   const consent = useMutation({ mutationFn: (b: { status: string; attestation?: string; consent_date?: string }) => api.post(`/contractors/${id}/consent`, b), onSuccess: (_d, b) => { refresh(); toast(b.status === 'granted' ? 'Consent recorded' : 'Consent revoked'); setModal(null); setAttestation(''); } });
   const prefer = useMutation({ mutationFn: (on: boolean) => api.patch(`/contractors/${id}`, { is_preferred: on }), onSuccess: (_d, on) => { refresh(); qc.invalidateQueries({ queryKey: ['contractors'] }); toast(on ? 'Marked as preferred' : 'Preferred removed'); }, onError: fail });
+  const preferCat = useMutation({ mutationFn: (ids: string[]) => api.patch(`/contractors/${id}`, { preferred_category_ids: ids }), onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['contractors'] }); }, onError: fail });
   const sendInvite = useMutation({ mutationFn: (send_email: boolean | 'shared') => api.post<{ url: string; emailed: boolean }>(`/contractors/${id}/invite`, typeof send_email === 'boolean' ? { send_email } : { shared: true }), onSuccess: (r) => { setInvite(r); refresh(); if (r.emailed) toast('Invitation emailed'); }, onError: fail });
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/contractors/${id}`, b), onSuccess: () => { refresh(); toast('Saved'); setModal(null); }, onError: fail });
 
@@ -102,7 +103,14 @@ export default function ContractorDetail() {
 
           <Card>
             <CardHeader title="Categories" action={write && <Button size="sm" onClick={() => { setCatSel(c.categories.map((k: any) => k.id)); setModal('cats'); }}>Edit</Button>} />
-            {c.categories.length ? <div className="flex flex-wrap gap-1.5">{c.categories.map((k: any) => <Link key={k.id} to={`/app/contractors?category=${k.id}`} className="no-underline"><Badge>{k.name}</Badge></Link>)}</div> : <p className="text-sm text-muted">No categories yet. Categories decide which jobs this contractor is offered.</p>}
+            {c.categories.length ? <><div className="flex flex-wrap gap-1.5">{c.categories.map((k: any) => (
+              <span key={k.id} className={cx('inline-flex items-center rounded-full border pl-2.5 text-[13px] font-medium', k.preferred ? 'border-honey-300 bg-honey-50 text-honey-800' : 'border-line bg-line-soft text-ink-soft')}>
+                <Link to={`/app/contractors?category=${k.id}`} className="py-1 text-inherit no-underline hover:underline">{k.name}</Link>
+                <button type="button" role="switch" aria-checked={!!k.preferred} aria-label={`Preferred for ${k.name}`} title={k.preferred ? `Preferred for ${k.name} — click to remove` : `Mark as preferred for ${k.name}`} disabled={!write || preferCat.isPending}
+                  onClick={() => preferCat.mutate(c.categories.filter((x: any) => (x.id === k.id ? !x.preferred : x.preferred)).map((x: any) => x.id))}
+                  className="ml-0.5 inline-flex size-8 items-center justify-center rounded-full hover:bg-black/5 disabled:pointer-events-none"><Star className={cx('size-3.5', k.preferred ? 'fill-honey-400 text-honey-500' : 'text-faint')} aria-hidden /></button>
+              </span>))}</div>
+              {write && <p className="mt-2 text-xs text-muted">{c.is_preferred ? 'Preferred overall, so they count as preferred for every category.' : 'Tap a star to make them preferred for just that kind of work.'}</p>}</> : <p className="text-sm text-muted">No categories yet. Categories decide which jobs this contractor is offered.</p>}
           </Card>
 
           <Card pad={false}>
@@ -193,7 +201,7 @@ export default function ContractorDetail() {
       </div>
 
       {modal === 'edit' && <ContractorFormModal open id={c.id} phoneConsented={c.sms_consent === 'granted'} onClose={() => setModal(null)}
-        initial={{ first_name: c.first_name, last_name: c.last_name, company: c.company, phone: formatPhone(c.phone), email: c.email ?? '', category_ids: c.categories.map((k: any) => k.id), specialties: c.specialties, service_areas: c.service_areas, availability: c.availability, availability_note: c.availability_note, preferred_contact: c.preferred_contact, insurance_status: c.insurance_status, insurance_expires_on: c.insurance_expires_on ?? '', license_info: c.license_info, notes: c.notes }} />}
+        initial={{ first_name: c.first_name, last_name: c.last_name, company: c.company, phone: formatPhone(c.phone), email: c.email ?? '', category_ids: c.categories.map((k: any) => k.id), is_preferred: !!c.is_preferred, specialties: c.specialties, service_areas: c.service_areas, availability: c.availability, availability_note: c.availability_note, preferred_contact: c.preferred_contact, insurance_status: c.insurance_status, insurance_expires_on: c.insurance_expires_on ?? '', license_info: c.license_info, notes: c.notes }} />}
 
       <Confirm open={modal === 'archive'} onClose={() => setModal(null)} onConfirm={() => archive.mutate(true)} loading={archive.isPending} danger confirmLabel="Archive" title={`Archive ${name}?`}>
         They will stop receiving jobs and be hidden from your directory. Their history is kept and you can restore them later.

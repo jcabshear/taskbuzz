@@ -11,7 +11,7 @@ import { BulkCategoriesModal, DuplicatesModal, ImportModal, InviteLinksModal } f
 
 interface Row {
   id: string; first_name: string; last_name: string; company: string; phone: string | null; email: string | null; status: string; availability: string;
-  last_active_at: number | null; categories: { id: string; name: string }[]; invited: number; accepted: number; insurance_status: string; archived_at: number | null; is_preferred?: number;
+  last_active_at: number | null; categories: { id: string; name: string; preferred?: number }[]; invited: number; accepted: number; insurance_status: string; archived_at: number | null; is_preferred?: number;
 }
 /** Star toggle: marks a contractor as one of the business's preferred people. */
 function PrefStar({ on, name, onToggle, disabled }: { on: boolean; name: string; onToggle: () => void; disabled?: boolean }) {
@@ -26,7 +26,8 @@ const nameOf = (r: Row) => `${r.first_name} ${r.last_name}`.trim() || r.company 
 
 function Chips({ cats }: { cats: Row['categories'] }) {
   if (!cats.length) return <span className="text-[13px] text-faint">—</span>;
-  return <span className="flex flex-wrap gap-1">{cats.slice(0, 2).map((c) => <Badge key={c.id}>{c.name}</Badge>)}{cats.length > 2 && <span title={cats.slice(2).map((c) => c.name).join(', ')}><Badge>+{cats.length - 2}</Badge></span>}</span>;
+  cats = [...cats].sort((a, b) => (b.preferred ?? 0) - (a.preferred ?? 0));
+  return <span className="flex flex-wrap gap-1">{cats.slice(0, 2).map((c) => <Badge key={c.id} tone={c.preferred ? 'honey' : 'neutral'}>{c.preferred ? <Star className="size-3 fill-honey-400 text-honey-500" aria-label="Preferred for" /> : null}{c.name}</Badge>)}{cats.length > 2 && <span title={cats.slice(2).map((c) => c.name).join(', ')}><Badge>+{cats.length - 2}</Badge></span>}</span>;
 }
 
 export default function Contractors() {

@@ -240,7 +240,10 @@ pub.patch('/profile/:token', async (c) => {
   const entries = Object.entries(cols).filter(([, v]) => v !== undefined);
   const stmts: D1PreparedStatement[] = [c.env.DB.prepare(`UPDATE contractors SET ${[...entries.map(([k]) => `${k} = ?`), 'last_active_at = ?', 'updated_at = ?'].join(', ')} WHERE id = ?`).bind(...entries.map(([, v]) => v), t, t, id)];
   if (b.category_ids) {
-    stmts.push(c.env.DB.prepare('DELETE FROM contractor_categories WHERE contractor_id = ?').bind(id));
+    const keep = [...new Set(b.category_ids)];
+    stmts.push(keep.length
+      ? c.env.DB.prepare(`DELETE FROM contractor_categories WHERE contractor_id = ? AND category_id NOT IN (${keep.map(() => '?').join(',')})`).bind(id, ...keep)
+      : c.env.DB.prepare('DELETE FROM contractor_categories WHERE contractor_id = ?').bind(id));
     for (const cid of new Set(b.category_ids)) stmts.push(c.env.DB.prepare('INSERT OR IGNORE INTO contractor_categories (contractor_id, category_id) SELECT ?, id FROM categories WHERE id = ? AND org_id = ? AND archived_at IS NULL').bind(id, cid, org.id));
   }
   if (b.availability && b.availability !== row.availability) stmts.push(activityStmt(c.env, { orgId: org.id, contractorId: id, actorType: 'contractor', actorId: id, action: 'contractor.availability', summary: `Marked themselves ${b.availability}`, at: t }));

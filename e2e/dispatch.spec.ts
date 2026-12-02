@@ -197,3 +197,40 @@ test('preferred contractors: star them, then send a job to preferred first', asy
   expect(detail.priority).toMatchObject({ delay_minutes: 30, spec: { type: 'categories' } });
   expect(detail.recipient_spec.preferred_only).toBe(true);
 });
+
+test('preferred for one category only, and starring someone while adding them', async ({ page }) => {
+  await signUp(page);
+  const cats = await api(page, 'GET', '/categories');
+  const id = (n: string) => cats.find((c: any) => c.name === n).id;
+  const both = await addConsentingContractor(page, 'Bea', 'Both', [id('House cleaning'), id('Plumbing')]);
+  await addConsentingContractor(page, 'Cal', 'Cleaner', [id('House cleaning')]);
+
+  // star Bea for plumbing only, from her profile
+  await page.goto(`/app/contractors/${both}`);
+  await page.getByRole('switch', { name: 'Preferred for Plumbing' }).click();
+  await expect(page.getByRole('switch', { name: 'Preferred for Plumbing' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('switch', { name: 'Preferred for House cleaning' })).toHaveAttribute('aria-checked', 'false');
+
+  // a cleaning job sent "preferred first" has nobody preferred; a plumbing job has Bea
+  await page.goto('/app/jobs/new');
+  await page.getByLabel('Job title').fill('Category star check');
+  const chips = page.getByRole('group', { name: 'Service category' });
+  await chips.getByRole('button', { name: 'House cleaning' }).click();
+  await page.getByRole('radio', { name: /My preferred contractors first/ }).check();
+  await expect(page.getByText(/None of your preferred contractors in this selection/)).toBeVisible({ timeout: 15_000 });
+  await chips.getByRole('button', { name: 'House cleaning' }).click();
+  await chips.getByRole('button', { name: 'Plumbing' }).click();
+  await expect(page.getByRole('button', { name: 'Send to 1 contractor' })).toBeEnabled({ timeout: 15_000 });
+
+  // add someone already marked preferred
+  await page.goto('/app/contractors');
+  await page.getByRole('button', { name: 'Add contractor' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('First name').fill('Nia');
+  await dialog.getByLabel('Last name').fill('Newfave');
+  await dialog.getByRole('checkbox', { name: /Preferred contractor/ }).check();
+  await dialog.getByRole('button', { name: /Add contractor|Save/ }).click();
+  await expect(dialog).toHaveCount(0);
+  const list = await api(page, 'GET', '/contractors?preferred=1');
+  expect(list.items.map((c: any) => c.first_name).sort()).toEqual(['Bea', 'Nia']);
+});

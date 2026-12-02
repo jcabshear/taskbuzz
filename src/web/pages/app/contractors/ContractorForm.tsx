@@ -2,15 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
-import { Button, ChipSelect, cx, ErrorNote, Field, Input, Modal, Notice, Segmented, Select, Textarea, useToast } from '../../../ui';
+import { Button, ChipSelect, cx, ErrorNote, Field, Input, Modal, Notice, Segmented, Select, Textarea, useToast, Checkbox } from '../../../ui';
 
 export interface ContractorValues {
-  first_name: string; last_name: string; company: string; phone: string; email: string; category_ids: string[];
+  first_name: string; last_name: string; company: string; phone: string; email: string; category_ids: string[]; is_preferred: boolean;
   specialties: string; service_areas: string; availability: 'available' | 'unavailable'; availability_note: string;
   preferred_contact: 'sms' | 'email' | 'phone'; insurance_status: string; insurance_expires_on: string; license_info: string; notes: string;
 }
 export const EMPTY: ContractorValues = {
-  first_name: '', last_name: '', company: '', phone: '', email: '', category_ids: [], specialties: '', service_areas: '', availability: 'available',
+  first_name: '', last_name: '', company: '', phone: '', email: '', category_ids: [], is_preferred: false, specialties: '', service_areas: '', availability: 'available',
   availability_note: '', preferred_contact: 'sms', insurance_status: 'unknown', insurance_expires_on: '', license_info: '', notes: '',
 };
 export const useCategories = () => useQuery({ queryKey: ['categories'], queryFn: () => api.get<{ id: string; name: string; contractor_count: number; reachable_count: number }[]>('/categories') });
@@ -61,6 +61,7 @@ export function ContractorFormModal({ open, onClose, id, initial, phoneConsented
         <div className="space-y-1.5">
           <p className="text-[13px] font-medium text-ink-soft">Service categories</p>
           {cats.data ? <ChipSelect label="Service categories" options={cats.data} value={f.category_ids} onChange={(v) => set('category_ids', v)} /> : <p className="text-sm text-muted">Loading…</p>}
+          <Checkbox className="mt-3" checked={f.is_preferred} onChange={(e) => set('is_preferred', e.target.checked)} label="Preferred contractor" description="Preferred contractors can be offered jobs first. You can also star someone for a single category from their profile." />
         </div>
         <button type="button" onClick={() => setMore((s) => !s)} aria-expanded={more} className="flex items-center gap-1 text-[13px] font-medium text-ink-soft hover:text-ink">
           <ChevronDown className={cx('size-4 transition-transform', more && 'rotate-180')} aria-hidden />{more ? 'Fewer details' : 'More details'}

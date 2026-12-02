@@ -80,6 +80,8 @@ A regression pass confirmed 17 of the 18 first-round problems fixed (the 18th pa
 ### Preferred contractors (2 Dec 2026)
 - A star marks a contractor as preferred: toggle it in the directory or on the profile, filter and sort by it, set or clear it in bulk, import it from a "Preferred?" column and see it in the export. Migration `0003_preferred_contractors.sql`.
 - New "Who hears first?" choice when sending a job: everyone at once; **preferred contractors first**, then the rest of the same selection after a wait; or the selection first, then the whole network. If someone accepts during the wait, nobody else is texted. This replaces the earlier "priority distribution" checkbox, whose only option was to widen to everyone.
+- **Preferred per category.** A contractor can be starred for a single kind of work from their profile (migration `0004_preferred_per_category.sql`). "Preferred first" counts someone as preferred if they are starred overall or for a category the job is going to; the directory filter follows the category being viewed. Editing or merging categories keeps the star.
+- The Add contractor form has a "Preferred contractor" option.
 - Consent rules are unchanged: a preferred contractor without consent, or who opted out, is still never texted.
 - Text messages no longer leave a blank line when a field such as the city is empty.
 

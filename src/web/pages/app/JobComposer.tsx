@@ -327,7 +327,7 @@ export default function JobComposer() {
                   <legend className="text-sm font-semibold">Who hears first?</legend>
                   <div className="mt-2 space-y-2">
                     {([['together', 'Everyone selected, at the same time', 'The simplest and fastest way to fill a job.'],
-                       ['preferred_first', 'My preferred contractors first', 'Starred contractors in this selection are texted first. If nobody takes it in time, the rest of this same selection is texted. Nobody outside it.'],
+                       ['preferred_first', 'My preferred contractors first', 'Contractors you starred — overall, or for the categories chosen here — are texted first. If nobody takes it in time, the rest of this same selection is texted. Nobody outside it.'],
                        ...(effectiveSpec.type !== 'all' ? [['widen_all', 'This selection first, then my whole network', 'If nobody takes it in time, it is also sent to everyone who can be texted — every category.']] : [])] as [typeof order, string, string][]).map(([v, label, help]) => (
                       <label key={v} className={cx('flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors', staged === v ? 'border-ink bg-honey-50' : 'border-line hover:border-faint')}>
                         <input type="radio" name="order" className="mt-0.5 size-4 accent-ink" checked={staged === v} onChange={() => setOrder(v)} />
