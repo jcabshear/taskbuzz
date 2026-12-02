@@ -9,8 +9,8 @@ password — and the first one to accept gets the job. It is a private dispatch 
 | | |
 |---|---|
 | Stack | React + TypeScript + Tailwind (Vite) · Cloudflare Workers (Hono) · D1 · R2 · Queues · Cron Triggers · Twilio |
-| Status | Feature-complete in **test mode** (simulated SMS). **Not yet cleared to send real texts** — see [Go-live gate](SECURITY.md#go-live-gate). |
-| Tests | 118 Worker integration tests (real local D1) + 11 browser tests |
+| Status | Feature-complete in **test mode** (simulated SMS). Dev environment live at https://taskbuzz-dev.jcabshear.workers.dev. **Not yet cleared to send real texts** — see [Go-live gate](SECURITY.md#go-live-gate). |
+| Tests | 119 Worker integration tests (real local D1) + 11 browser tests |
 
 ## Run it locally
 

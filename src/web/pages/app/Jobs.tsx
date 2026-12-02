@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { formatComp, todayISO, whenShort } from '../../lib/format';
+import { formatComp, formatMoney, todayISO, whenShort } from '../../lib/format';
 import { Button, Card, cx, EmptyState, ErrorNote, Input, JobStatusBadge, PageHeader, Pagination, Segmented, Select, SkeletonRows, Tabs, useDebounced } from '../../ui';
 
 const TABS = [
@@ -15,7 +15,7 @@ const TABS = [
 export interface JobItem {
   id: string; title: string; reference?: string; status: string; mode: string; urgency: string; city: string; region: string; schedule_type: string; scheduled_date: string | null; scheduled_time: string | null;
   scheduled_end_date: string | null; comp_type: string; comp_amount_cents: number | null; positions_needed: number; filled_count: number; recipient_count: number; response_count: number;
-  interest_count: number; categories: { id: string; name: string }[]; assigned: { id: string; name: string; status: string }[]; assignee_name: string | null;
+  interest_count: number; agreed_quote_cents?: number | null; categories: { id: string; name: string }[]; assigned: { id: string; name: string; status: string }[]; assignee_name: string | null;
 }
 
 /** One line that tells you where a job stands without opening it. */
@@ -34,7 +34,7 @@ function JobRow({ j }: { j: JobItem }) {
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted">
           <span>{whenShort(j)}</span>
           {(j.city || j.region) && <span className="inline-flex items-center gap-1"><MapPin className="size-3" aria-hidden />{[j.city, j.region].filter(Boolean).join(', ')}</span>}
-          <span className="hidden sm:inline">{formatComp(j.comp_type, j.comp_amount_cents)}</span>
+          <span className="hidden sm:inline">{j.agreed_quote_cents != null ? `${formatMoney(j.agreed_quote_cents)} (quote)` : formatComp(j.comp_type, j.comp_amount_cents)}</span>
         </div>
         <div className="mt-1 flex items-center gap-1.5 text-[13px] text-ink-soft sm:hidden"><Users className="size-3.5 text-faint" aria-hidden />{jobProgress(j)}</div>
       </div>

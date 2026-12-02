@@ -66,6 +66,8 @@ export default function Categories() {
           {showArchived && (archived.isLoading ? <SkeletonRows rows={2} /> : archived.data?.length ? <ul className="divide-y divide-line-soft border-t border-line-soft bg-canvas/60">{archived.data.map((c) => row(c, true))}</ul> : <p className="border-t border-line-soft px-4 py-4 text-sm text-muted">No archived categories.</p>)}
         </Card>
 
+        <SavedGroups write={write} />
+
         {write && (
           <Card>
             <h2 className="mb-3 text-sm font-semibold">New category</h2>
@@ -88,5 +90,37 @@ export default function Categories() {
         </div>
       </Modal>
     </>
+  );
+}
+
+/** Saved groups are hand-picked lists (made from a selection in Contractors) that can be chosen when sending a job. */
+function SavedGroups({ write }: { write: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<{ id: string; name: string; contractor_ids: string[] }[]>('/groups') });
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const done = (msg: string) => () => { qc.invalidateQueries({ queryKey: ['groups'] }); setEditing(null); toast(msg); };
+  const rename = useMutation({ mutationFn: (g: { id: string; name: string; contractor_ids: string[] }) => api.put(`/groups/${g.id}`, { name: g.name, contractor_ids: g.contractor_ids }), onSuccess: done('Group renamed') });
+  const remove = useMutation({ mutationFn: (id: string) => api.del(`/groups/${id}`), onSuccess: done('Group deleted') });
+  if (!groups.data?.length) return null;
+  return (
+    <Card pad={false}>
+      <div className="px-4 pt-4 sm:px-5"><h2 className="text-sm font-semibold">Saved groups</h2><p className="mt-0.5 text-[13px] text-muted">Hand-picked lists you can send a job to. Create one by selecting contractors and choosing “Save as a group”.</p></div>
+      <ul className="mt-3 divide-y divide-line-soft border-t border-line-soft">
+        {groups.data.map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 sm:px-5">
+            {editing?.id === g.id ? (
+              <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); if (editing.name.trim()) rename.mutate({ ...g, name: editing.name.trim() }); }}>
+                <Input aria-label="Group name" value={editing.name} onChange={(e) => setEditing({ id: g.id, name: e.target.value })} maxLength={80} autoFocus />
+                <Button type="submit" variant="dark" size="sm" loading={rename.isPending}>Save</Button><Button size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+              </form>
+            ) : (<>
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{g.name}</span><span className="block text-[13px] text-muted">{g.contractor_ids.length} contractor{g.contractor_ids.length === 1 ? '' : 's'}</span></span>
+              {write && <span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setEditing({ id: g.id, name: g.name })}>Rename</Button><Button size="sm" variant="ghost" loading={remove.isPending && remove.variables === g.id} onClick={() => remove.mutate(g.id)}>Delete</Button></span>}
+            </>)}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

@@ -64,7 +64,7 @@ Legend: ✅ built and covered by automated tests · 🟡 built, lightly tested (
 | Team invitations, roles, permission enforcement | ✅ | |
 | Organization isolation | ✅ | Dedicated test suite of cross-tenant attempts |
 | Contractor directory: search, filters, sort, bulk actions, duplicates, CSV import/export | ✅ | |
-| Categories: create, rename, merge, archive; saved groups | ✅ | Saved groups have API + picker; no dedicated management screen yet (🟡) |
+| Categories: create, rename, merge, archive; saved groups | ✅ | Groups are saved from a selection in Contractors and managed on the Categories page |
 | Contractor onboarding (5 steps), consent ledger, self-service profile, document upload | ✅ | Upload needs R2 enabled |
 | Job creation, templates, drafts, attachments, recipient preview, cost estimate | ✅ | |
 | Dispatch: outbox, queue, mock + Twilio adapters, quiet hours, redistribution | ✅ | Twilio adapter is unit-tested against scripted outcomes, **never run against the live API** |
@@ -74,7 +74,7 @@ Legend: ✅ built and covered by automated tests · 🟡 built, lightly tested (
 | Job list, calendar, detail, activity timeline | ✅ | |
 | Reminders, unfilled alerts, expiry, priority wave, reconciliation | ✅ | |
 | Messaging center, inbound SMS, STOP/HELP/START | ✅ | |
-| Dashboard, analytics with metric definitions | 🟡 | Queries exercised through UI; no numeric assertions in tests |
+| Dashboard, analytics with metric definitions | ✅ | Numbers asserted against a known scenario (`test/insights.test.ts`) |
 | Branding (accent with contrast rule, logo) | 🟡 | Logo needs R2 |
 | Platform administration | 🟡 | Access control, retry rules and masking are tested; screens checked by hand |
 | Marketing website, legal pages | 🟡 | Legal pages are drafts **pending legal review** |

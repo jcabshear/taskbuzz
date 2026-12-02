@@ -79,6 +79,7 @@ export default function JobDetail() {
   if (!j) return <div className="space-y-4"><Skeleton className="h-8 w-64" /><Skeleton className="h-28" /><Skeleton className="h-72" /></div>;
 
   const open = ['open', 'partially_filled'].includes(j.status);
+  const agreedQuote: number | null = j.recipients.find((r: any) => r.quote_amount_cents != null && j.assignments.some((a: any) => a.status !== 'canceled' && a.contractor_id === r.contractor_id))?.quote_amount_cents ?? null;
   const live = j.assignments.filter((a: any) => a.status !== 'canceled');
   const invited = j.recipients.filter((r: any) => r.wave > 0 || r.response_status !== 'pending');
   const backups = j.recipients.filter((r: any) => r.response_status === 'backup');
@@ -104,7 +105,7 @@ export default function JobDetail() {
       {sentInfo && <SentBanner count={sentInfo.n} deferred={sentInfo.deferred} manual={j.mode === 'manual'} onDone={() => setSentInfo(null)} />}
       <PageHeader back={{ to: '/app/jobs', label: 'Jobs' }}
         title={<span className="flex flex-wrap items-center gap-2.5">{j.title}{j.reference && <span className="rounded bg-line-soft px-2 py-0.5 text-xs font-medium text-ink-soft">{j.reference}</span>}<JobStatusBadge status={j.status} />{j.urgency === 'urgent' && <Badge tone="red">Urgent</Badge>}{j.archived_at && <Badge>Archived</Badge>}</span>}
-        description={<span className="flex flex-wrap gap-x-4 gap-y-0.5"><span>{j.when_text}</span>{(j.city || j.region) && <span>{[j.city, j.region].filter(Boolean).join(', ')}</span>}<span>{formatComp(j.comp_type, j.comp_amount_cents)}</span></span>}
+        description={<span className="flex flex-wrap gap-x-4 gap-y-0.5"><span>{j.when_text}</span>{(j.city || j.region) && <span>{[j.city, j.region].filter(Boolean).join(', ')}</span>}<span>{agreedQuote != null ? `${formatMoney(agreedQuote)} (accepted quote)` : formatComp(j.comp_type, j.comp_amount_cents)}</span></span>}
         actions={<>
           {primary}
           {write && (

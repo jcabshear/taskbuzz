@@ -74,7 +74,7 @@ function Thread({ id, onBack }: { id: string; onBack: () => void }) {
               <Button type="submit" variant="primary" icon={Send} loading={send.isPending} disabled={!body.trim() || hasLink || !me?.user?.email_verified}>Send</Button>
             </div>
             <p className={cx('mt-1.5 text-xs', hasLink ? 'text-danger' : 'text-muted')}>
-              {hasLink ? 'Links can’t be included in messages.' : !me?.user?.email_verified ? 'Confirm your email address before texting contractors.' : <>Sent as “TaskBuzz: {me?.org?.name}: …” · <span className="tabular">{seg.length} characters · {seg.segments} segment{seg.segments === 1 ? '' : 's'}</span> · Links can’t be sent</>}
+              {body.length >= 480 ? 'You’ve reached the 480-character limit — anything typed or pasted beyond it was not kept.' : hasLink ? 'Links can’t be included in messages.' : !me?.user?.email_verified ? 'Confirm your email address before texting contractors.' : <>Sent as “TaskBuzz: {me?.org?.name}: …” · <span className="tabular">{seg.length} characters · {seg.segments} segment{seg.segments === 1 ? '' : 's'}</span> · Links can’t be sent</>}
             </p>
           </form>
         )}

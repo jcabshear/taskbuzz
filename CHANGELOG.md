@@ -56,8 +56,16 @@ was carried over.
 - Accessibility: focus moves to the page heading after navigation; sign-up errors appear on the field with `aria-invalid`; landmarks on the contractor job page.
 - A second click on an email-confirmation link says "already confirmed" instead of an error. A missing job shows a way back instead of "Try again". View-only members are no longer shown setup steps. The organization's logo appears in the sidebar.
 
+### Third pass (2 Dec 2026)
+- Dev environment deployed and verified end to end on Cloudflare, including the scheduler.
+- Saved groups: "Save as a group" from a selection of contractors; rename and delete on the Categories page.
+- Jobs show the accepted quote amount once a quote is chosen.
+- Contractor job page moves focus to the result after accepting, declining or joining the backup list.
+- Direct messages say when the 480-character limit cut off pasted text. Segmented controls no longer overflow at 320px with enlarged text spacing.
+- Analytics and dashboard numbers are covered by an automated scenario test.
+
 ### Not included
 - Real SMS sending is disabled pending registration and review (SECURITY.md).
 - Subscription billing (pending pricing).
 - Email delivery (logged only until a provider is bound).
-- Nothing has been deployed.
+- Production is not deployed (dev is).

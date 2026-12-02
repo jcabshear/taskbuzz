@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CalendarPlus, Check, CircleDollarSign, Clock, FileText, Hourglass, KeyRound, MapPin, Navigation, Paperclip, Phone, ShieldCheck, Users, Wrench } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { formatComp, formatDuration, formatMoney, readableOn } from '../../../shared/constants';
 import { api, ApiError, errorMessage } from '../../lib/api';
@@ -101,6 +101,14 @@ export default function JobPage() {
     // While the job is open, keep availability honest: someone else may take it.
     refetchInterval: (query) => (query.state.data?.state === 'open' ? 8000 : false),
   });
+  // When the state changes because of something the contractor did, move focus to the result panel.
+  const resultRef = useRef<HTMLDivElement>(null);
+  const lastState = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const st = q.data ? `${q.data.state}:${q.data.my_response?.status}` : undefined;
+    if (lastState.current && st && st !== lastState.current) resultRef.current?.focus({ preventScroll: false });
+    lastState.current = st;
+  }, [q.data]);
   useEffect(() => { document.title = q.data?.job ? `${q.data.job.title} · ${q.data.org.name}` : 'Job opportunity'; }, [q.data]);
 
   // The only thing that changes job state is this explicit POST, triggered by a deliberate tap.
@@ -185,7 +193,7 @@ export default function JobPage() {
   return (
     <Frame org={d.org} footer={barActions.length ? actions : null} pad={barActions.length > 0} subtitle={mine ? 'Your job' : undefined}>
       <div className="space-y-4">
-        {banner}
+        <div ref={resultRef} tabIndex={-1} className="outline-none">{banner}</div>
         {flash && !['accepted'].includes(d.state) && <p role="status" className="animate-rise rounded-lg bg-ink px-4 py-3 text-center text-sm font-medium text-white">{flash}</p>}
 
         <article className="rounded-xl border border-line bg-surface shadow-xs">

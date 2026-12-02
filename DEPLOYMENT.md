@@ -10,20 +10,17 @@ Two deployed environments, fully separate (own D1, R2, Queue, secrets):
 
 ## Current state of the Cloudflare account (2 Dec 2026)
 
-Created by this project:
+**`dev` is deployed and verified** at https://taskbuzz-dev.jcabshear.workers.dev (test mode, not indexed).
+Checked against the live site: health, security headers, sign-up and email confirmation, both migrations,
+link signing (`APP_SECRET`), queue delivery, simultaneous-safe acceptance, contractor-page privacy headers,
+and the every-minute scheduler (a job past its deadline expired on its own).
 
-* D1 database `taskbuzz-dev` (`7d8e6bf1-4d91-429a-89c0-ebba86556e69`) — **empty, migrations not yet applied**
-* Queues `taskbuzz-sms-dev` and `taskbuzz-sms-dev-dlq`
-
-Not done, and why:
-
-* **Nothing is deployed.** The API token available to the build session can read Workers but not write
-  them (or D1/Queues/R2), so the deploy has to be run by someone with a properly scoped token.
-* **R2 is not enabled** on the account. Enabling it needs a payment method on file; it was not turned on
-  without asking. The `dev` environment is configured without the bucket for now — uploads return a clear
-  "File storage is not enabled" error; everything else works.
-* **`taskbuzz.app` is not a zone in this account.** Add the domain to Cloudflare before the production deploy.
-* No production resources exist.
+* D1 `taskbuzz-dev` (`7d8e6bf1-4d91-429a-89c0-ebba86556e69`), queues `taskbuzz-sms-dev` and `taskbuzz-sms-dev-dlq`.
+* The dev database contains two smoke-test organizations ("Deploy Check Realty", "Cron Check Realty"). Safe to delete.
+* **R2 is not enabled**, so uploads return "File storage is not enabled". See §2 to turn it on.
+* **`taskbuzz.app` is not a zone in this account** and no production resources exist.
+* The session that built the app has a read-only Workers token, so deploys are run from an environment with a
+  write-capable token: after pulling new commits, `npm run db:migrate:dev` then `npm run deploy:dev`.
 
 ## 1. API token
 
@@ -38,7 +35,7 @@ export CLOUDFLARE_API_TOKEN=<token>
 export CLOUDFLARE_ACCOUNT_ID=a696e4b3ca89cd678f7e5027c59b5fce
 ```
 
-## 2. Finish the dev environment
+## 2. Deploy or update the dev environment
 
 ```bash
 npm ci

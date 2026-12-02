@@ -86,6 +86,7 @@ const LIST_SELECT = `SELECT j.id, j.title, j.reference, j.status, j.mode, j.urge
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status <> 'pending') AS response_count,
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status IN ('interested','quote_submitted')) AS interest_count,
   (SELECT json_group_array(json_object('id', c.id, 'name', COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company), 'status', a.status)) FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned,
+  (SELECT r.quote_amount_cents FROM job_assignments a JOIN job_recipients r ON r.id = a.recipient_id WHERE a.job_id = j.id AND a.status <> 'canceled' AND r.quote_amount_cents IS NOT NULL LIMIT 1) AS agreed_quote_cents,
   (SELECT u.name FROM users u WHERE u.id = j.assigned_user_id) AS assignee_name`;
 const parseList = (r: Record<string, unknown>) => ({ ...r, categories: JSON.parse((r.categories as string) || '[]'), assigned: JSON.parse((r.assigned as string) || '[]') });
 

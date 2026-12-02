@@ -77,7 +77,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 /** Segmented control for 2–5 mutually exclusive options. */
 export function Segmented<T extends string>({ value, onChange, options, label, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string; className?: string }) {
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={(e) => arrowNav(e, '[role=radio]', { activate: true })} className={cx('inline-flex rounded-md border border-line bg-line-soft p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} onKeyDown={(e) => arrowNav(e, '[role=radio]', { activate: true })} className={cx('inline-flex max-w-full overflow-x-auto rounded-md border border-line bg-line-soft p-0.5', className)}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} tabIndex={value === o.value ? 0 : -1} onClick={() => onChange(o.value)}
           className={cx('rounded-[5px] px-3 py-1.5 text-[13px] font-medium transition-colors', value === o.value ? 'bg-surface text-ink shadow-xs' : 'text-muted hover:text-ink')}>{o.label}</button>

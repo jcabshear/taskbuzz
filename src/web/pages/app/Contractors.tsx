@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, errorMessage, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatPhone, timeAgo } from '../../lib/format';
-import { Avatar, Badge, Button, Card, Confirm, ContractorStatusBadge, CONTRACTOR_STATUS_LABELS, cx, EmptyState, ErrorNote, Input, Menu, MenuItem, Notice, PageHeader, Pagination, Select, SkeletonRows, useDebounced, useToast } from '../../ui';
+import { Avatar, Badge, Button, Card, Confirm, ContractorStatusBadge, CONTRACTOR_STATUS_LABELS, cx, EmptyState, ErrorNote, Input, Menu, MenuItem, Notice, PageHeader, Pagination, Select, SkeletonRows, useDebounced, useToast, Modal, Field } from '../../ui';
 import { ContractorFormModal, useCategories } from './contractors/ContractorForm';
 import { BulkCategoriesModal, DuplicatesModal, ImportModal, InviteLinksModal } from './contractors/DirectoryModals';
 
@@ -51,8 +51,14 @@ export default function Contractors() {
   const allOn = items.length > 0 && items.every((r) => sel.has(r.id));
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const [modal, setModal] = useState<null | 'add' | 'import' | 'links' | 'dups' | 'add_categories' | 'remove_categories' | 'archive'>(null);
+  const [modal, setModal] = useState<null | 'add' | 'import' | 'links' | 'dups' | 'group' | 'add_categories' | 'remove_categories' | 'archive'>(null);
   // Onboarding links can be emailed in bulk (never texted: these contractors have not agreed to texts yet).
+  const [groupName, setGroupName] = useState('');
+  const saveGroup = useMutation({
+    mutationFn: () => api.post('/groups', { name: groupName.trim(), contractor_ids: [...sel] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['groups'] }); setModal(null); toast(`Group “${groupName.trim()}” saved — choose it under “Saved group” when sending a job`); },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
   const bulkInvite = useMutation({
     mutationFn: async () => {
       const rows = (list.data?.items ?? []).filter((r: any) => sel.has(r.id));
@@ -120,6 +126,7 @@ export default function Contractors() {
                   <Menu align="left" trigger={(p) => <Button {...p} size="sm" icon={MoreHorizontal}>More</Button>}>
                     {(close) => <>
                       <MenuItem icon={Mail} onClick={() => { close(); bulkInvite.mutate(); }}>Email onboarding links</MenuItem>
+                      <MenuItem icon={Tags} onClick={() => { close(); setGroupName(''); setModal('group'); }}>Save as a group</MenuItem>
                       <MenuItem icon={Tags} onClick={() => { close(); setModal('remove_categories'); }}>Remove categories</MenuItem>
                       <MenuItem icon={UserCheck} onClick={() => { close(); bulk.mutate('set_available'); }}>Mark available</MenuItem>
                       <MenuItem icon={UserMinus} onClick={() => { close(); bulk.mutate('set_unavailable'); }}>Mark unavailable</MenuItem>
@@ -185,6 +192,10 @@ export default function Contractors() {
       <InviteLinksModal open={modal === 'links'} onClose={() => setModal(null)} />
       <DuplicatesModal open={modal === 'dups'} onClose={() => setModal(null)} rows={dups.data ?? []} />
       {(modal === 'add_categories' || modal === 'remove_categories') && <BulkCategoriesModal open mode={modal} ids={[...sel]} onClose={() => setModal(null)} onDone={() => { setSel(new Set()); setModal(null); }} />}
+      <Modal open={modal === 'group'} onClose={() => setModal(null)} title="Save as a group" description={`${sel.size} contractor${sel.size === 1 ? '' : 's'} selected. Use a group to send jobs to the same people again.`} size="sm"
+        footer={<><Button onClick={() => setModal(null)}>Cancel</Button><Button variant="dark" disabled={!groupName.trim()} loading={saveGroup.isPending} onClick={() => saveGroup.mutate()}>Save group</Button></>}>
+        <Field label="Group name">{(p) => <Input {...p} value={groupName} onChange={(e) => setGroupName(e.target.value)} maxLength={80} placeholder="e.g. Preferred cleaners" data-autofocus />}</Field>
+      </Modal>
       <Confirm open={modal === 'archive'} onClose={() => setModal(null)} onConfirm={() => bulk.mutate('archive')} loading={bulk.isPending} danger confirmLabel="Archive" title={`Archive ${sel.size} contractor${sel.size === 1 ? '' : 's'}?`}>
         Archived contractors stop receiving jobs and are hidden from your directory. Their history is kept and you can restore them at any time.
       </Confirm>
