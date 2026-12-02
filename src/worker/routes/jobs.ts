@@ -85,7 +85,7 @@ const LIST_SELECT = `SELECT j.id, j.title, j.status, j.mode, j.urgency, j.city, 
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.wave > 0) AS recipient_count,
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status <> 'pending') AS response_count,
   (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status IN ('interested','quote_submitted')) AS interest_count,
-  (SELECT json_group_array(json_object('id', c.id, 'name', trim(c.first_name || ' ' || c.last_name), 'status', a.status)) FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned,
+  (SELECT json_group_array(json_object('id', c.id, 'name', COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company), 'status', a.status)) FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned,
   (SELECT u.name FROM users u WHERE u.id = j.assigned_user_id) AS assignee_name`;
 const parseList = (r: Record<string, unknown>) => ({ ...r, categories: JSON.parse((r.categories as string) || '[]'), assigned: JSON.parse((r.assigned as string) || '[]') });
 
@@ -159,15 +159,15 @@ jobs.get('/:id', async (c) => {
     c.env.DB.prepare('SELECT k.id, k.name FROM job_categories jc JOIN categories k ON k.id = jc.category_id WHERE jc.job_id = ?').bind(id).all(),
     c.env.DB.prepare(
       `SELECT r.id, r.contractor_id, r.response_status, r.responded_at, r.first_viewed_at, r.quote_amount_cents, r.quote_note, r.wave, r.created_at, r.revoked_at,
-              trim(c.first_name || ' ' || c.last_name) AS name, c.company, c.phone, c.insurance_status,
+              COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, c.company, c.phone, c.insurance_status,
               (SELECT m.status FROM messages m WHERE m.recipient_id = r.id AND m.kind = 'job_notification' ORDER BY m.created_at DESC LIMIT 1) AS sms_status,
               (SELECT m.status_detail FROM messages m WHERE m.recipient_id = r.id AND m.kind = 'job_notification' ORDER BY m.created_at DESC LIMIT 1) AS sms_detail
        FROM job_recipients r JOIN contractors c ON c.id = r.contractor_id WHERE r.job_id = ? AND r.org_id = ? ORDER BY r.responded_at IS NULL, r.responded_at, c.first_name`).bind(id, o.id).all(),
     c.env.DB.prepare(
-      `SELECT a.id, a.contractor_id, a.status, a.source, a.created_at, a.canceled_at, a.canceled_by, a.cancel_reason, trim(c.first_name || ' ' || c.last_name) AS name, c.company, c.phone
+      `SELECT a.id, a.contractor_id, a.status, a.source, a.created_at, a.canceled_at, a.canceled_by, a.cancel_reason, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, c.company, c.phone, c.archived_at AS contractor_archived_at, c.sms_consent
        FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = ? AND a.org_id = ? ORDER BY a.created_at`).bind(id, o.id).all(),
     c.env.DB.prepare(
-      `SELECT m.id, m.direction, m.kind, m.body, m.status, m.status_detail, m.error_code, m.created_at, m.sent_at, m.delivered_at, m.contractor_id, trim(c.first_name || ' ' || c.last_name) AS contractor_name
+      `SELECT m.id, m.direction, m.kind, m.body, m.status, m.status_detail, m.error_code, m.created_at, m.sent_at, m.delivered_at, m.contractor_id, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS contractor_name
        FROM messages m LEFT JOIN contractors c ON c.id = m.contractor_id WHERE m.job_id = ? AND m.org_id = ? ORDER BY m.created_at DESC LIMIT 200`).bind(id, o.id).all<{ body: string }>(),
     c.env.DB.prepare('SELECT id, filename, content_type, size, visibility, created_at FROM attachments WHERE job_id = ? AND org_id = ? ORDER BY created_at').bind(id, o.id).all(),
     c.env.DB.prepare(`SELECT a.action, a.summary, a.actor_type, a.created_at, a.contractor_id, CASE a.actor_type WHEN 'user' THEN (SELECT name FROM users WHERE id = a.actor_id) END AS actor_name FROM activity_logs a WHERE a.job_id = ? AND a.org_id = ? ORDER BY a.created_at DESC LIMIT 200`).bind(id, o.id).all(),
@@ -342,7 +342,7 @@ jobs.post('/:id/assignments/:aid/cancel', requireCap('jobs.write'), async (c) =>
   const o = c.get('org');
   const job = await getJob(c.env, o.id, c.req.param('id'));
   const b = await body(c, z.object({ reason: str(300).optional(), notify: z.boolean().default(true) }));
-  const a = await c.env.DB.prepare(`SELECT a.id, a.contractor_id, a.recipient_id, a.status, trim(c.first_name || ' ' || c.last_name) AS name FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.id = ? AND a.job_id = ? AND a.org_id = ?`)
+  const a = await c.env.DB.prepare(`SELECT a.id, a.contractor_id, a.recipient_id, a.status, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.id = ? AND a.job_id = ? AND a.org_id = ?`)
     .bind(c.req.param('aid'), job.id, o.id).first<{ id: string; contractor_id: string; recipient_id: string | null; status: string; name: string }>();
   if (!a) throw notFound();
   if (a.status === 'canceled') return c.json({ ok: true });

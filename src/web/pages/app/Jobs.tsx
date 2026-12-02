@@ -54,7 +54,7 @@ function Calendar() {
   const byDay = useMemo(() => {
     const m = new Map<string, JobItem[]>();
     for (const j of q.data?.items ?? []) {
-      if (!j.scheduled_date || j.status === 'canceled') continue;
+      if (!j.scheduled_date || j.status === 'canceled' || j.status === 'draft') continue; // drafts are not commitments
       const end = j.scheduled_end_date ?? j.scheduled_date;
       for (const d of days) { const k = iso(d); if (k >= j.scheduled_date && k <= end) m.set(k, [...(m.get(k) ?? []), j]); }
     }
@@ -121,8 +121,9 @@ export default function Jobs() {
   const jobs = useQuery({
     queryKey: ['jobs', status, q, category, assignee, page],
     queryFn: () => api.get<{ items: JobItem[]; total: number; page_size: number }>(`/jobs${qs({ status, q, category, assignee, page })}`),
-    enabled: view === 'list', placeholderData: (p) => p, refetchInterval: 20_000,
+    enabled: view === 'list', placeholderData: (p) => p, refetchInterval: 6000,
   });
+  const drafts = useQuery({ queryKey: ['jobs', 'draft-count'], queryFn: () => api.get<{ total: number }>('/jobs?status=draft&page_size=1'), refetchInterval: 30_000 });
   const filtered = !!(q || category || assignee);
 
   return (
@@ -133,7 +134,8 @@ export default function Jobs() {
       </>} />
       {view === 'calendar' ? <Calendar /> : (
         <>
-          <Tabs value={status} onChange={(v) => patch({ status: v === 'active' ? null : v })} tabs={TABS} />
+          <Tabs value={status} onChange={(v) => patch({ status: v === 'active' ? null : v })} tabs={TABS.map((t) => (t.value === 'draft' && drafts.data?.total ? { ...t, count: drafts.data.total } : t))} />
+          {status === 'active' && !!drafts.data?.total && <p className="mt-3 text-[13px] text-muted">You have {drafts.data.total} unsent draft{drafts.data.total === 1 ? '' : 's'}. <button className="font-medium text-ink underline" onClick={() => patch({ status: 'draft' })}>View drafts</button></p>}
           <div className="my-3 flex flex-wrap gap-2">
             <div className="relative min-w-0 flex-1 basis-56"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden /><Input aria-label="Search jobs" className="pl-9" placeholder="Search title or address" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
             <div className="w-44"><Select aria-label="Category" value={category} onChange={(e) => patch({ category: e.target.value || null })}><option value="">All categories</option>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></div>

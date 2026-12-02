@@ -12,7 +12,7 @@ import { DispatchPreview, RecipientPicker, type Preview, type Spec } from './job
 const SKIP_REASON: Record<string, string> = { no_consent: 'No SMS consent', opted_out: 'Opted out', contractor_archived: 'Archived', phone_changed: 'Phone changed', organization_inactive: 'Organization inactive', job_assigned: 'Job was filled first', job_canceled: 'Job was canceled', job_expired: 'Job expired', invitation_revoked: 'Invitation revoked' };
 
 /** Brief celebration after dispatch: the signal fans out from the hive. Purely decorative. */
-function SentBanner({ count, deferred, onDone }: { count: number; deferred: number | null; onDone: () => void }) {
+function SentBanner({ count, deferred, manual, onDone }: { count: number; deferred: number | null; manual?: boolean; onDone: () => void }) {
   useEffect(() => { const t = setTimeout(onDone, 9000); return () => clearTimeout(t); }, [onDone]);
   return (
     <div role="status" className="relative mb-5 flex animate-rise items-center gap-4 overflow-hidden rounded-lg border border-honey-300 bg-honey-50 px-4 py-3.5">
@@ -22,7 +22,7 @@ function SentBanner({ count, deferred, onDone }: { count: number; deferred: numb
       </span>
       <div className="min-w-0">
         <p className="font-semibold text-ink">{deferred ? `Scheduled for ${count} contractor${count === 1 ? '' : 's'}` : `On its way to ${count} contractor${count === 1 ? '' : 's'}`}</p>
-        <p className="text-[13px] text-ink-soft">{deferred ? `It’s quiet hours — texts go out at ${new Date(deferred).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : 'You’ll get an email the moment someone accepts. This page updates live.'}</p>
+        <p className="text-[13px] text-ink-soft">{deferred ? `It’s quiet hours — texts go out at ${new Date(deferred).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : manual ? 'You’ll get an email when someone is interested or sends a quote. This page updates live.' : 'You’ll get an email the moment someone accepts. This page updates live.'}</p>
       </div>
     </div>
   );
@@ -41,7 +41,7 @@ export default function JobDetail() {
   const { can, me } = useAuth();
   const write = can('jobs.write');
   const [tab, setTab] = useState<'responses' | 'messages' | 'activity' | 'details'>('responses');
-  const [modal, setModal] = useState<null | 'cancel' | 'more' | 'assign' | 'template' | 'complete'>(null);
+  const [modal, setModal] = useState<null | 'cancel' | 'more' | 'assign' | 'template' | 'complete' | 'reopen'>(null);
   const [unassign, setUnassign] = useState<any>(null);
   const [reason, setReason] = useState('');
 
@@ -51,6 +51,9 @@ export default function JobDetail() {
     refetchInterval: (query) => (['open', 'partially_filled'].includes(query.state.data?.status) ? 4000 : ['assigned', 'in_progress'].includes(query.state.data?.status) ? 20_000 : false),
   });
   const j = q.data;
+  const [sentInfo, setSentInfo] = useState<{ n: number; deferred: number | null } | null>(() => (Number(sp.get('sent')) > 0 ? { n: Number(sp.get('sent')), deferred: sp.get('deferred') ? Number(sp.get('deferred')) : null } : null));
+  useEffect(() => { if (sp.get('sent')) setSp({}, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (j?.title) document.title = `${j.title} · Jobs`; }, [j?.title]);
   const done = (msg?: string) => () => { qc.invalidateQueries({ queryKey: ['job', id] }); qc.invalidateQueries({ queryKey: ['jobs'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); setModal(null); if (msg) toast(msg); };
   const fail = (e: unknown) => toast(errorMessage(e), 'error');
   const post = (path: string, body: unknown = {}) => api.post(`/jobs/${id}${path}`, body);
@@ -81,21 +84,22 @@ export default function JobDetail() {
   const candidates = j.recipients.filter((r: any) => ['interested', 'quote_submitted'].includes(r.response_status));
   const withdrawn = j.assignments.some((a: any) => a.status === 'canceled' && a.canceled_by === 'contractor');
   const unverified = !!me?.user && !me.user.email_verified;
-  const sent = Number(sp.get('sent') ?? 0);
 
+  // Completing a job whose time has not come yet is usually a slip: ask first.
+  const complete = () => (j.scheduled_at && j.scheduled_at > Date.now() ? setModal('complete') : setStatus.mutate('completed'));
   const primary = (() => {
     if (!write) return null;
     if (j.status === 'draft') return <Button variant="primary" icon={Send} to={`/app/jobs/${j.id}/edit`}>Review & send</Button>;
     if (open) return <Button variant="primary" icon={UserPlus} onClick={() => setModal('more')}>Send to more</Button>;
-    if (j.status === 'assigned') return <Button variant="primary" icon={Play} loading={setStatus.isPending} onClick={() => setStatus.mutate('in_progress')}>Mark in progress</Button>;
-    if (j.status === 'in_progress') return <Button variant="primary" icon={Check} loading={setStatus.isPending} onClick={() => setStatus.mutate('completed')}>Mark completed</Button>;
-    if (['canceled', 'expired'].includes(j.status)) return <Button variant="primary" icon={RotateCcw} loading={reopen.isPending} onClick={() => reopen.mutate()}>Reopen</Button>;
+    if (j.status === 'assigned') return <><Button icon={Play} loading={setStatus.isPending && setStatus.variables === 'in_progress'} onClick={() => setStatus.mutate('in_progress')}>Mark in progress</Button><Button variant="primary" icon={Check} onClick={complete}>Mark completed</Button></>;
+    if (j.status === 'in_progress') return <Button variant="primary" icon={Check} loading={setStatus.isPending} onClick={complete}>Mark completed</Button>;
+    if (['canceled', 'expired'].includes(j.status)) return <Button variant="primary" icon={RotateCcw} onClick={() => setModal('reopen')}>Reopen</Button>;
     return null;
   })();
 
   return (
     <div>
-      {sent > 0 && <SentBanner count={sent} deferred={sp.get('deferred') ? Number(sp.get('deferred')) : null} onDone={() => setSp({}, { replace: true })} />}
+      {sentInfo && <SentBanner count={sentInfo.n} deferred={sentInfo.deferred} manual={j.mode === 'manual'} onDone={() => setSentInfo(null)} />}
       <PageHeader back={{ to: '/app/jobs', label: 'Jobs' }}
         title={<span className="flex flex-wrap items-center gap-2.5">{j.title}<JobStatusBadge status={j.status} />{j.urgency === 'urgent' && <Badge tone="red">Urgent</Badge>}{j.archived_at && <Badge>Archived</Badge>}</span>}
         description={<span className="flex flex-wrap gap-x-4 gap-y-0.5"><span>{j.when_text}</span>{(j.city || j.region) && <span>{[j.city, j.region].filter(Boolean).join(', ')}</span>}<span>{formatComp(j.comp_type, j.comp_amount_cents)}</span></span>}
@@ -108,7 +112,7 @@ export default function JobDetail() {
                   {!['completed', 'canceled'].includes(j.status) && <MenuItem icon={Pencil} to={`/app/jobs/${j.id}/edit`}>Edit job</MenuItem>}
                   {open && pending > 0 && <MenuItem icon={BellRing} onClick={() => remind.mutate()} disabled={unverified}>Send reminder ({pending})</MenuItem>}
                   {open && <MenuItem icon={UserCheck} onClick={() => setModal('assign')}>Assign manually</MenuItem>}
-                  {['assigned', 'partially_filled'].includes(j.status) && live.length > 0 && <MenuItem icon={Check} onClick={() => setStatus.mutate('completed')}>Mark completed</MenuItem>}
+                  {j.status === 'partially_filled' && live.length > 0 && <MenuItem icon={Check} onClick={complete}>Mark completed</MenuItem>}
                   {['in_progress', 'completed'].includes(j.status) && <MenuItem icon={RotateCcw} onClick={() => setStatus.mutate('assigned')}>Move back to assigned</MenuItem>}
                   <MenuItem icon={Copy} onClick={() => duplicate.mutate()}>Duplicate</MenuItem>
                   <MenuItem icon={Save} onClick={() => setModal('template')}>Save as template</MenuItem>
@@ -125,6 +129,7 @@ export default function JobDetail() {
         <div className="min-w-0 space-y-5">
           {/* What needs doing right now */}
           {open && withdrawn && <Notice tone="red" icon={LifeBuoy}>A contractor withdrew, so this job is open again.{backups.length > 0 ? ` ${backups.length} contractor${backups.length === 1 ? ' is' : 's are'} on the backup list.` : ' Send it to more contractors or assign someone manually.'}</Notice>}
+          {j.status !== 'completed' && live.some((a: any) => a.contractor_archived_at || a.sms_consent !== 'granted') && <Notice tone="red" icon={LifeBuoy}>An assigned contractor has been archived or has opted out of texts, so they won’t get reminders or updates about this job. Contact them directly or assign someone else.</Notice>}
           {live.some((a: any) => a.status === 'needs_reconfirmation') && <Notice icon={AlarmClock}>Waiting for the contractor to confirm the updated details. They’ve been texted.</Notice>}
           {j.status === 'expired' && <Notice tone="red" icon={AlarmClock}>This job expired without being filled. Reopen it to accept responses again, or duplicate it with a new date.</Notice>}
           {j.status === 'canceled' && j.cancel_reason && <Notice tone="red">Canceled: {j.cancel_reason}</Notice>}
@@ -141,10 +146,12 @@ export default function JobDetail() {
                     <li key={a.id} className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                       <Avatar name={a.name} tone="honey" />
                       <div className="min-w-0 flex-1">
-                        <Link to={`/app/contractors/${a.contractor_id}`} className="block truncate text-sm font-semibold text-ink no-underline hover:underline">{a.name}</Link>
-                        <p className="truncate text-[13px] text-muted">{a.phone ? formatPhone(a.phone) : a.company} · {a.source === 'contractor_accept' ? 'accepted' : a.source === 'staff_selected' ? 'selected' : 'recorded'} {timeAgo(a.created_at)}</p>
+                        <Link to={`/app/contractors/${a.contractor_id}`} className="block text-sm font-semibold text-ink no-underline hover:underline">{a.name}</Link>
+                        <p className="text-[13px] text-muted">{a.phone ? formatPhone(a.phone) : a.company} · {a.source === 'contractor_accept' ? 'accepted' : a.source === 'staff_selected' ? 'selected' : 'recorded'} {timeAgo(a.created_at)}</p>
                       </div>
                       {a.status === 'needs_reconfirmation' && <Badge tone="amber">Awaiting reconfirmation</Badge>}
+                      {a.contractor_archived_at && <Badge tone="red">Archived</Badge>}
+                      {!a.contractor_archived_at && a.sms_consent !== 'granted' && j.status !== 'completed' && <Badge tone="red">Can’t be texted</Badge>}
                       {a.status === 'completed' && <Badge tone="green">Completed</Badge>}
                       <span className="flex gap-1">
                         <Button size="sm" variant="ghost" icon={MessageSquare} to={`/app/messages?contractor=${a.contractor_id}`}>Message</Button>
@@ -190,7 +197,7 @@ export default function JobDetail() {
                               </p>
                               {r.quote_amount_cents != null && <p className="mt-0.5 text-[13px] text-ink"><span className="font-semibold">{formatMoney(r.quote_amount_cents)}</span>{r.quote_note && <span className="text-muted"> — {r.quote_note}</span>}</p>}
                             </div>
-                            <span className="flex flex-wrap items-center gap-1.5"><SmsBadge status={r.sms_status} /><ResponseBadge status={r.response_status} /></span>
+                            <span className="flex flex-wrap items-center gap-1.5"><SmsBadge status={r.sms_status} />{r.response_status === 'pending' && !open ? <Badge>{j.status === 'canceled' || j.status === 'expired' ? 'No response' : 'Filled first'}</Badge> : r.response_status === 'quote_submitted' && !open && !live.some((a: any) => a.contractor_id === r.contractor_id) ? <Badge>Quote not chosen</Badge> : <ResponseBadge status={r.response_status} />}</span>
                             {canSelect && <Button size="sm" variant="dark" loading={assign.isPending && assign.variables?.contractor_id === r.contractor_id} onClick={() => assign.mutate({ contractor_id: r.contractor_id, source: 'staff_selected' })}>Select</Button>}
                           </li>
                         );
@@ -266,8 +273,14 @@ export default function JobDetail() {
       </div>
 
       <Confirm open={modal === 'cancel'} onClose={() => setModal(null)} onConfirm={() => cancel.mutate()} loading={cancel.isPending} title="Cancel this job?" confirmLabel="Cancel job" danger>
-        <p>{live.length ? 'The assigned contractor will be texted that the job is canceled.' : 'Contractors who open their link will see that it’s canceled.'} Texts that haven’t gone out yet won’t be sent.</p>
+        <p>{live.length ? `${live.length === 1 ? 'The assigned contractor' : `All ${live.length} assigned contractors`} will be texted that the job is canceled and released from it.` : 'Contractors who open their link will see that it’s canceled.'} Texts that haven’t gone out yet won’t be sent.</p>
         <div className="mt-3"><Field label="Reason" optional>{(p) => <Input {...p} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Shown to your team only" />}</Field></div>
+      </Confirm>
+      <Confirm open={modal === 'complete'} onClose={() => setModal(null)} onConfirm={() => setStatus.mutate('completed')} loading={setStatus.isPending} title="Mark as completed already?" confirmLabel="Mark completed">
+        <p>This job is scheduled for {j.when_text}, which hasn’t happened yet. Completing it stops its reminders.</p>
+      </Confirm>
+      <Confirm open={modal === 'reopen'} onClose={() => setModal(null)} onConfirm={() => reopen.mutate()} loading={reopen.isPending} title="Reopen this job?" confirmLabel="Reopen">
+        <p>The job becomes open again with nobody assigned. Contractors are <strong>not</strong> texted automatically — after reopening, use “Send reminder” or “Send to more” to let them know it’s available.</p>
       </Confirm>
       <UnassignModal a={unassign} onClose={() => setUnassign(null)} loading={cancelAssignment.isPending} onConfirm={(r, notify) => cancelAssignment.mutate({ aid: unassign.id, reason: r, notify })} />
       {modal === 'more' && <SendMore jobId={j.id} onClose={() => setModal(null)} onSent={(n) => done(`Sent to ${n} more contractor${n === 1 ? '' : 's'}`)()} disabled={unverified} />}
@@ -289,7 +302,7 @@ function UnassignModal({ a, onClose, onConfirm, loading }: { a: any; onClose: ()
 }
 
 function SendMore({ jobId, onClose, onSent, disabled }: { jobId: string; onClose: () => void; onSent: (n: number) => void; disabled: boolean }) {
-  const [spec, setSpec] = useState<Spec>({ type: 'all' });
+  const [spec, setSpec] = useState<Spec>({ type: 'categories', category_ids: [] }); // start empty: reaching more people is always a deliberate choice
   const [ignoreQuiet, setIgnoreQuiet] = useState(false);
   const toast = useToast();
   const ready = spec.type === 'all' || !!spec.category_ids?.length || !!spec.contractor_ids?.length || !!spec.group_id;

@@ -42,6 +42,7 @@ org.patch('/', requireCap('org.manage'), async (c) => {
   if (b.timezone && !isValidTimeZone(b.timezone)) throw bad('Unknown time zone.');
   // Accent colours must stay readable: we always put the better of dark/white text on them and require AA for it.
   if (b.accent_color && Math.max(contrastRatio(b.accent_color, '#18181B'), contrastRatio(b.accent_color, '#FFFFFF')) < 4.5) throw bad('That colour does not have enough contrast for readable buttons. Choose a lighter or darker shade.');
+  if (b.accent_color && contrastRatio(b.accent_color, '#FFFFFF') < 1.35) throw bad('That colour is too close to white — buttons would disappear on the page. Choose a stronger shade.');
   let phone: string | null | undefined = undefined;
   if (b.contact_phone !== undefined) {
     phone = b.contact_phone ? normalizePhone(b.contact_phone) : null;

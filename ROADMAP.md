@@ -27,6 +27,13 @@ R2, an independent security review, alerting.
 | Alerting (error rate, failed tasks, delivery failures, DLQ depth) | Monitoring exists; nobody is paged |
 | Automated purge of deleted organizations and a retention policy | Manual today |
 | Scheduled off-platform D1 export; R2 versioning; a restore drill | Backups are Time Travel only |
+| Column-mapping step and row preview for CSV import | Raised in user testing; unknown columns are now reported but cannot be remapped in the UI |
+| Tell contractors whose quote was not chosen | Raised in user testing; today they only see "filled" when they open the link |
+| Job reference / property field | Template-based jobs get identical titles |
+| "My upcoming jobs" and leave-backup-list on the contractor profile page | Raised in user testing |
+| Move focus to the new heading after route changes and dialog results; fieldset semantics on remaining groups | Remaining accessibility findings |
+| Plain-language rewrite of the consent sentence | Needs legal review — the current wording is deliberately conservative |
+| Organization-level compliance page (sender registration status, consent report) | Raised by the owner persona |
 | Saved contractor groups management screen | API and picker exist |
 | Contractor self-service list of their uploaded documents | Upload works; no listing |
 | Double opt-in (reply YES) as an organization option | Stronger consent evidence |

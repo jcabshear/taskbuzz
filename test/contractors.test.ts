@@ -116,7 +116,7 @@ describe('CSV import', () => {
     const res = await a.client.post('/api/contractors/import', { csv: csv(p1, p2) });
     expect(res.data.created).toBe(1);
     expect(res.data.new_categories).toEqual(['Window washing']);
-    expect(res.data.rows.map((r: any) => r.reason)).toEqual([expect.stringContaining('Invalid email'), expect.stringContaining('Invalid phone'), expect.stringContaining('already')]);
+    expect(res.data.rows.map((r: any) => r.reason)).toEqual([expect.stringContaining('Invalid email'), expect.stringContaining('Invalid phone'), expect.stringContaining('earlier row')]);
     const list = (await a.client.get('/api/contractors')).data.items;
     expect(list.length).toBe(1);
     expect(list[0]).toMatchObject({ first_name: 'Ana', last_name: 'Ruiz, Jr.', phone: '+19705550142', sms_consent: 'none', service_areas: 'Fruita, Palisade' });
@@ -126,12 +126,27 @@ describe('CSV import', () => {
     expect((await a.client.post('/api/contractors/import', { csv: csv(p1, p2) })).data.created).toBe(0);
   });
 
+  it('imports ZIP and insurance-expiry columns and reports any column it ignored', async () => {
+    const a = await signup();
+    const file = ['Name,Phone,Zip,Insurance Expiry,Favourite Colour', 'Pat Vendor,512-555-0111,78701,6/30/2027,blue', 'Pat Twin,(512) 555-0111,78702,,red'].join('\n');
+    const res = await a.client.post('/api/contractors/import', { csv: file });
+    expect(res.data).toMatchObject({ created: 1, skipped: 1, columns_ignored: ['Favourite Colour'] });
+    expect(res.data.rows[0].reason).toContain('earlier row in this file');
+    const c = (await a.client.get('/api/contractors')).data.items[0];
+    expect(c).toMatchObject({ service_areas: '78701', insurance_status: 'insured', insurance_expires_on: '2027-06-30' });
+    expect((await a.client.get('/api/contractors?area=78701')).data.total).toBe(1);
+  });
+
   it('exports contractors as CSV and neutralises spreadsheet formulas', async () => {
     const a = await signup();
+    const plain = await a.client.post('/api/contractors', { company: 'Acme Plumbing LLC', phone: '5125550114' });
+    expect(plain.status).toBe(201);
     await a.client.post('/api/contractors', { first_name: '=HYPERLINK("http://evil")', last_name: 'X', phone: phone() });
     const res = await a.client.get('/api/contractors/export');
     expect(res.res.headers.get('content-type')).toContain('text/csv');
     expect(res.data).toContain(`"'=HYPERLINK(""http://evil"")"`);
+    expect(res.data).toContain(',+15125550114,');          // phone numbers stay machine-readable (no leading apostrophe)
+    expect(res.data).not.toContain("'+1512");
   });
 });
 
@@ -214,7 +229,11 @@ describe('contractor onboarding and consent', () => {
   it('personal links prefill and update the invited contractor; revoked links stop working', async () => {
     const a = await signup();
     const c = await addContractor(a, { first: 'Invited', consent: false });
-    const inv = await a.client.post(`/api/contractors/${c.id}/invite`, {});
+    const peek = await a.client.post(`/api/contractors/${c.id}/invite`, {});
+    expect(peek.status).toBe(200);
+    // Merely looking at the link does not mark the contractor as invited; sharing it does.
+    expect((await one('SELECT onboarding_status FROM contractors WHERE id = ?', c.id)).onboarding_status).toBe('not_invited');
+    const inv = await a.client.post(`/api/contractors/${c.id}/invite`, { shared: true });
     const token = String(inv.data.url).split('/join/')[1]!;
     const get = (await (await raw('GET', `/api/public/onboard/${token}`)).json()) as any;
     expect(get.prefill).toMatchObject({ first_name: 'Invited', phone: c.phone });

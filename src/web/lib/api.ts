@@ -22,7 +22,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     const e = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
-    throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? 'Something went wrong. Please try again.', e?.details);
+    throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? (data as { message?: string } | null)?.message ?? 'Something went wrong. Please try again.', e?.details);
   }
   return data as T;
 }

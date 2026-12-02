@@ -17,12 +17,13 @@ interface JobView {
     urgency: string; required_specialties: string; special_instructions: string; mode: string; positions_needed: number; positions_left: number; response_deadline_at: number | null; allow_backups: boolean;
     attachments: { id: string; filename: string; content_type: string; size: number }[];
   };
+  changes?: { label: string; from: string; to: string }[];
   assigned_details?: { address_line: string; postal_code: string; access_instructions: string } | null;
   profile_url?: string;
 }
 
 /** Organisation-branded frame shared by every state of the page. */
-function Frame({ org, children, footer, pad }: { org?: JobView['org']; children: ReactNode; footer?: ReactNode; pad?: boolean }) {
+function Frame({ org, children, footer, pad, subtitle }: { org?: JobView['org']; children: ReactNode; footer?: ReactNode; pad?: boolean; subtitle?: string }) {
   const accent = org?.accent_color ?? '#F5B82E';
   return (
     <div className="flex min-h-dvh flex-col bg-canvas">
@@ -31,7 +32,7 @@ function Frame({ org, children, footer, pad }: { org?: JobView['org']; children:
           {org?.logo_url ? <img src={org.logo_url} alt="" className="size-9 rounded-md bg-white object-contain p-0.5" /> : org ? <span className="flex size-9 items-center justify-center rounded-md bg-white/85 text-sm font-bold text-ink">{org.name[0]?.toUpperCase()}</span> : null}
           <div className="min-w-0">
             <p className="truncate text-[15px] font-semibold leading-tight">{org?.name ?? 'TaskBuzz'}</p>
-            <p className="text-xs leading-tight opacity-75">Job opportunity</p>
+            <p className="text-xs leading-tight opacity-75">{subtitle ?? 'Job opportunity'}</p>
           </div>
         </div>
       </header>
@@ -105,8 +106,9 @@ export default function JobPage() {
   // The only thing that changes job state is this explicit POST, triggered by a deliberate tap.
   const act = useMutation({
     mutationFn: (v: { action: string; amount_cents?: number; note?: string }) => api.post<{ ok: boolean; outcome: string; message: string }>(`/public/job/${token}/respond`, v),
-    onSuccess: (res, v) => { setConfirm(null); setFlash(res.message); if (v.action === 'accept') setJustAccepted(true); },
-    onError: (e) => { setConfirm(null); setFlash(e instanceof ApiError && e.status === 409 ? e.message : errorMessage(e)); },
+    onSuccess: (res, v) => { setConfirm(null); setFlash(v.action === 'withdraw' || v.action === 'reconfirm' ? res.message : null); if (v.action === 'accept') setJustAccepted(true); },
+    // 409 = the job changed under them (someone else got it, it was canceled…). The refreshed page explains; no generic error.
+    onError: (e) => { setConfirm(null); setFlash(e instanceof ApiError && e.status === 409 ? null : errorMessage(e)); },
     onSettled: () => qc.invalidateQueries({ queryKey: ['public-job', token] }),
   });
 
@@ -137,11 +139,12 @@ export default function JobPage() {
       case 'accepted':
         return (
           <StatusPanel tone="success" icon={<SuccessMark />} title={justAccepted ? `It’s yours${d.contractor?.first_name ? `, ${d.contractor.first_name}` : ''}!` : 'You have this job'}>
-            {d.org.name} has been notified. A confirmation text is on its way, and the address is below.
+            {d.org.name} has been notified and a confirmation text is on its way. {d.assigned_details?.address_line ? 'The address is below.' : `${d.org.name} hasn’t added the street address yet — they’ll send it to you, or you can call them.`}
           </StatusPanel>
         );
       case 'needs_reconfirmation':
-        return <StatusPanel tone="warn" icon={<CalendarClock className="mx-auto size-9 text-honey-700" aria-hidden />} title="The details changed">{d.org.name} updated this job. Please review the details below and confirm you can still do it.</StatusPanel>;
+        return <StatusPanel tone="warn" icon={<CalendarClock className="mx-auto size-9 text-honey-700" aria-hidden />} title="The details changed">{d.org.name} updated this job. Please check and confirm you can still do it.
+          {!!d.changes?.length && <ul className="mt-3 space-y-2 text-left">{d.changes.map((c) => <li key={c.label} className="rounded-md bg-white/70 px-3 py-2"><span className="block text-xs font-medium uppercase tracking-wide text-honey-800">{c.label} changed</span><span className="block text-sm text-muted line-through">{c.from}</span><span className="block text-[15px] font-semibold text-ink">{c.to}</span></li>)}</ul>}</StatusPanel>;
       case 'completed':
         return <StatusPanel icon={<SuccessMark tone="neutral" />} title="Job completed">Thanks for your work on this one.</StatusPanel>;
       case 'filled':
@@ -180,7 +183,7 @@ export default function JobPage() {
   const barActions = d.actions.filter((a) => a !== 'withdraw');
 
   return (
-    <Frame org={d.org} footer={barActions.length ? actions : null} pad={barActions.length > 0}>
+    <Frame org={d.org} footer={barActions.length ? actions : null} pad={barActions.length > 0} subtitle={mine ? 'Your job' : undefined}>
       <div className="space-y-4">
         {banner}
         {flash && !['accepted'].includes(d.state) && <p role="status" className="animate-rise rounded-lg bg-ink px-4 py-3 text-center text-sm font-medium text-white">{flash}</p>}
@@ -190,7 +193,7 @@ export default function JobPage() {
             <div className="mb-2 flex flex-wrap items-center gap-2">
               {job.urgency === 'urgent' && <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
               {d.state === 'open' && job.positions_needed > 1 && <span className="rounded-full bg-honey-100 px-2.5 py-0.5 text-xs font-semibold text-honey-800">{job.positions_left} of {job.positions_needed} spots left</span>}
-              {d.state === 'open' && job.positions_needed === 1 && job.mode !== 'manual' && <span className="rounded-full bg-honey-100 px-2.5 py-0.5 text-xs font-semibold text-honey-800">Available — first to accept</span>}
+              {d.state === 'open' && job.positions_needed === 1 && job.mode !== 'manual' && <span className="rounded-full bg-honey-100 px-2.5 py-0.5 text-xs font-semibold text-honey-800">{job.mode === 'direct' ? 'Offered to you' : 'Available — first to accept'}</span>}
               {d.state === 'open' && job.mode === 'manual' && <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-xs font-semibold text-info">{d.org.name} will choose</span>}
             </div>
             <h1 className="text-[22px] leading-tight">{job.title}</h1>
@@ -234,7 +237,7 @@ export default function JobPage() {
         {mine && d.state !== 'completed' && (
           <div className="grid grid-cols-2 gap-2">
             <Button size="lg" icon={CalendarPlus} onClick={() => icsDownload(job, d.org.name, address)}>Add to calendar</Button>
-            {d.org.contact_phone ? <a href={`tel:${d.org.contact_phone}`} className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 text-[15px] font-medium text-ink no-underline shadow-xs"><Phone className="size-4" aria-hidden />Call {d.org.name.split(' ')[0]}</a> : <span />}
+            {d.org.contact_phone ? <a href={`tel:${d.org.contact_phone}`} className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 text-[15px] font-medium text-ink no-underline shadow-xs"><Phone className="size-4" aria-hidden />Call the office</a> : <span />}
           </div>
         )}
 

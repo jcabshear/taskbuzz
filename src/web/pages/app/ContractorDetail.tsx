@@ -39,7 +39,7 @@ export default function ContractorDetail() {
 
   const archive = useMutation({ mutationFn: (archived: boolean) => api.post(`/contractors/${id}/archive`, { archived }), onSuccess: (_d, a) => { refresh(); toast(a ? 'Contractor archived' : 'Contractor restored'); setModal(null); }, onError: fail });
   const consent = useMutation({ mutationFn: (b: { status: string; attestation?: string }) => api.post(`/contractors/${id}/consent`, b), onSuccess: (_d, b) => { refresh(); toast(b.status === 'granted' ? 'Consent recorded' : 'Consent revoked'); setModal(null); setAttestation(''); } });
-  const sendInvite = useMutation({ mutationFn: (send_email: boolean) => api.post<{ url: string; emailed: boolean }>(`/contractors/${id}/invite`, { send_email }), onSuccess: (r) => { setInvite(r); refresh(); if (r.emailed) toast('Invitation emailed'); }, onError: fail });
+  const sendInvite = useMutation({ mutationFn: (send_email: boolean | 'shared') => api.post<{ url: string; emailed: boolean }>(`/contractors/${id}/invite`, typeof send_email === 'boolean' ? { send_email } : { shared: true }), onSuccess: (r) => { setInvite(r); refresh(); if (r.emailed) toast('Invitation emailed'); }, onError: fail });
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/contractors/${id}`, b), onSuccess: () => { refresh(); toast('Saved'); setModal(null); }, onError: fail });
 
   if (q.isLoading) return <div className="space-y-4"><Skeleton className="h-9 w-64" /><div className="grid gap-4 lg:grid-cols-3"><Skeleton className="h-64 lg:col-span-2" /><Skeleton className="h-64" /></div></div>;
@@ -76,6 +76,11 @@ export default function ContractorDetail() {
       </div>
       <p className="-mt-2 mb-4 text-xs text-muted">Declining is a normal, useful response — it tells you quickly who isn’t available. These numbers describe activity, not quality.</p>
 
+      {!granted && !c.archived_at && write && (
+        <div className="mb-4"><Notice tone="honey" action={<Button size="sm" variant="dark" onClick={() => { setInvite(null); setModal('invite'); sendInvite.mutate(false); }}>Get onboarding link</Button>}>
+          <strong className="font-semibold">{name} can’t be texted yet.</strong> {optedOut ? 'They opted out; only they can opt back in.' : 'They need to agree to texts first. Share their onboarding link — it takes them about a minute.'}
+        </Notice></div>
+      )}
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card>
@@ -138,7 +143,7 @@ export default function ContractorDetail() {
             </div>
             {write && !archived && (
               <div className="mt-4 flex flex-col gap-2">
-                {!granted && <Button variant="primary" icon={Send} loading={sendInvite.isPending && modal !== 'invite'} onClick={() => { setInvite(null); setModal('invite'); sendInvite.mutate(false); }}>Send onboarding link</Button>}
+                {!granted && <Button variant="primary" icon={Send} loading={sendInvite.isPending && modal !== 'invite'} onClick={() => { setInvite(null); setModal('invite'); sendInvite.mutate(false); }}>Get onboarding link</Button>}
                 {!granted && !optedOut && <Button icon={ShieldCheck} onClick={() => setModal('attest')}>Record consent</Button>}
                 {granted && <Button variant="danger" icon={ShieldOff} onClick={() => setModal('revoke')}>Revoke consent</Button>}
               </div>
@@ -163,7 +168,7 @@ export default function ContractorDetail() {
             <CardHeader title="Insurance & license" />
             <dl className="divide-y divide-line-soft">
               <Row label="Liability">{<Badge tone={c.insurance_status === 'insured' ? 'green' : c.insurance_status === 'expired' ? 'red' : 'neutral'}>{INSURANCE[c.insurance_status]}</Badge>}</Row>
-              <Row label="Expires">{c.insurance_expires_on}</Row>
+              <Row label="Expires">{new Date(`${c.insurance_expires_on}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}</Row>
               <Row label="License">{c.license_info}</Row>
             </dl>
             {c.documents.length > 0 && (
@@ -202,7 +207,8 @@ export default function ContractorDetail() {
       <Modal open={modal === 'invite'} onClose={() => setModal(null)} title="Onboarding link" description={`A personal link for ${name} to complete their profile and choose whether to receive job texts.`}>
         {!invite ? (sendInvite.error ? <ErrorNote error={sendInvite.error} /> : <Skeleton className="h-24" />) : (
           <div className="space-y-4">
-            <div className="flex items-center gap-2"><p className="min-w-0 flex-1 truncate rounded-md bg-canvas px-3 py-2.5 font-mono text-xs">{invite.url}</p><Button icon={Copy} onClick={() => copy(invite.url)}>Copy</Button></div>
+            <div className="flex items-center gap-2"><p className="min-w-0 flex-1 truncate rounded-md bg-canvas px-3 py-2.5 font-mono text-xs">{invite.url}</p><Button icon={Copy} onClick={() => { copy(invite.url); sendInvite.mutate('shared'); }}>Copy</Button></div>
+            {typeof navigator !== 'undefined' && 'share' in navigator && <Button variant="primary" block icon={Send} onClick={() => navigator.share({ text: 'Set up your profile to get job offers from us by text — takes about a minute:', url: invite.url }).then(() => sendInvite.mutate('shared')).catch(() => null)}>Share…</Button>}
             {invite.emailed ? <Notice tone="green" icon={CheckCircle2}>Emailed to {c.email}.</Notice>
               : c.email ? <Button icon={Mail} block loading={sendInvite.isPending} onClick={() => sendInvite.mutate(true)}>Email it to {c.email}</Button>
               : <p className="text-[13px] text-muted">Add an email address to this contractor to send the link by email.</p>}

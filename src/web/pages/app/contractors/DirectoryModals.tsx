@@ -9,7 +9,7 @@ import { useCategories } from './ContractorForm';
 
 const SAMPLE = 'First Name,Last Name,Company,Mobile,Email,Categories,Service Areas,Notes\r\nAna,Ruiz,Sparkle LLC,(970) 555-0142,ana@example.com,"House cleaning; Deep cleaning","Grand Junction, Fruita",Prefers mornings\r\nBen,Okafor,,970-555-0143,,Plumbing,Palisade,\r\n';
 
-interface ImportResult { dry_run: boolean; created: number; skipped: number; new_categories: string[]; rows: { row: number; reason?: string; name: string }[]; columns_recognized: string[] }
+interface ImportResult { dry_run: boolean; created: number; skipped: number; new_categories: string[]; rows: { row: number; reason?: string; name: string }[]; columns_recognized: string[]; columns_ignored?: string[] }
 
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
@@ -54,6 +54,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
             <div className="rounded-lg border border-line p-3"><div className="tabular text-2xl font-semibold text-success">{preview.created}</div><div className="text-[13px] text-muted">will be added</div></div>
             <div className="rounded-lg border border-line p-3"><div className="tabular text-2xl font-semibold">{preview.skipped}</div><div className="text-[13px] text-muted">will be skipped</div></div>
           </div>
+          {!!preview.columns_ignored?.length && <Notice tone="red">These columns weren’t recognised and will be ignored: <strong>{preview.columns_ignored.join(', ')}</strong>. Rename them to one of: First name, Last name, Company, Phone, Email, Categories, Specialties, Service areas (or Zip), Insurance, Insurance expiry, License, Notes.</Notice>}
           {preview.new_categories.length > 0 && <Notice tone="honey">New categories will be created: <strong>{preview.new_categories.join(', ')}</strong></Notice>}
           {preview.rows.length > 0 && (
             <div>

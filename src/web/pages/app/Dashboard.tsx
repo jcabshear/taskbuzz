@@ -65,7 +65,7 @@ function GettingStarted({ m, canWrite }: { m: Record<string, number | null>; can
 
 export default function Dashboard() {
   const { me, can } = useAuth();
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get('/insights/dashboard'), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get('/insights/dashboard'), refetchInterval: 8000 });
   const d = q.data;
   const m: Record<string, number | null> = d?.metrics ?? {};
   const firstRun = d && ((m.total_jobs ?? 0) === 0 || (m.active_contractors ?? 0) === 0);

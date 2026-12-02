@@ -31,6 +31,21 @@ was carried over.
 - Development tools: phone simulator and mailbox.
 - 115 Worker integration tests and 7 browser tests; CI and deploy workflows.
 
+### Changed after a round of six simulated-user test sessions (2 Dec 2026)
+- **Cancelling a job now releases its assigned contractors**, so reopening it starts with nobody assigned instead of silently reinstating people who were told it was off. Reopen asks for confirmation and explains that nobody is re-texted automatically.
+- Fixed a draft-saving race in the job composer that could create duplicate drafts and send a job under an earlier title when typing quickly.
+- Unsaved composer work is saved when leaving the screen; the browser warns before a refresh. Drafts are counted on the Jobs page and kept off the calendar.
+- The contractor "details changed" page shows exactly what changed (old → new). The accept confirmation no longer promises an address that was never entered; the composer points out a missing address and a date in the past. Dates outside the current year show the year.
+- "Send to more" no longer defaults to everyone. Completing a job that has not happened yet asks first. "Mark completed" is a primary action.
+- Job detail flags an assigned contractor who has been archived or has opted out.
+- CSV import recognises ZIP and insurance-expiry columns, lists columns it ignored, and distinguishes duplicates within the file. Export keeps phone numbers machine-readable.
+- Onboarding links: the contractor is marked "invited" only once the link is copied, shared or emailed; phones get a native Share button; onboarding emails can be sent in bulk.
+- Contractor onboarding requires at least one work type and explains the disabled "Agree" button. Company-only contractors display their company name everywhere.
+- Switching organization reloads the app so no screen can show the previous organization. Accent colours too close to white are rejected.
+- Analytics shows texts and estimated cost by team member; acceptance rate now counts every distribution mode.
+- Accessibility: a title per screen, AA contrast for tertiary text, arrow-key support for tabs, segmented controls and menus, focus returned to the menu button on Escape, a pause control on the homepage demo, plain-language validation messages.
+- The phone simulator shows the automatic reply to STOP, START and HELP.
+
 ### Not included
 - Real SMS sending is disabled pending registration and review (SECURITY.md).
 - Subscription billing (pending pricing).

@@ -68,6 +68,8 @@ export default function Onboard() {
       if (!validPhone(f.phone)) e.phone = 'Enter a 10-digit mobile number.';
       if (f.email.trim() && !validEmail(f.email)) e.email = 'That email doesn’t look right.';
     }
+    // Jobs are matched by work type, so someone with none selected would never hear about anything.
+    if (step === 1 && categories.length > 0 && !f.category_ids.length) e.category_ids = 'Pick at least one kind of work so you get matching jobs.';
     setErrors(e);
     if (Object.keys(e).length) requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
     return !Object.keys(e).length;
@@ -133,7 +135,7 @@ export default function Onboard() {
 
         {step === 1 && <>
           <div><h1 ref={top} tabIndex={-1} className="text-2xl outline-none">What kind of work do you do?</h1><p className="mt-2 text-ink-soft">Pick everything that applies — you’ll only hear about jobs that match.</p></div>
-          {categories.length > 0 && <div className="[&_button]:min-h-11 [&_button]:px-4 [&_button]:text-sm"><ChipSelect label="Service categories" options={categories} value={f.category_ids} onChange={(v) => set('category_ids', v)} /></div>}
+          {categories.length > 0 && <div className="[&_button]:min-h-11 [&_button]:px-4 [&_button]:text-sm"><ChipSelect label="Service categories" options={categories} value={f.category_ids} onChange={(v) => set('category_ids', v)} />{errors.category_ids && <p role="alert" className="mt-2 text-sm font-medium text-danger">{errors.category_ids}</p>}</div>}
           <Field label="Specialties" optional hint="Anything you’re especially good at.">{(p) => <Input {...p} className="!h-12" value={f.specialties} onChange={(e) => set('specialties', e.target.value)} placeholder="Move-out cleans, tile repair…" />}</Field>
           <Field label="Areas you serve" optional hint="Towns or neighborhoods, separated by commas.">{(p) => <Input {...p} className="!h-12" value={f.service_areas} onChange={(e) => set('service_areas', e.target.value)} placeholder="Grand Junction, Fruita" />}</Field>
           <div className="space-y-1.5"><p className="text-[13px] font-medium text-ink-soft">Are you taking on work right now?</p>
@@ -184,6 +186,7 @@ export default function Onboard() {
               <PlainButton onClick={() => setStep(2)} aria-label="Back" disabled={submit.isPending}><ArrowLeft className="size-5" aria-hidden /></PlainButton>
               <AccentButton disabled={!consent} loading={submit.isPending && submit.variables === true} onClick={() => submit.mutate(true)}>Agree and finish</AccentButton>
             </div>
+            {!consent && <p className="text-center text-sm text-ink-soft">Tick the box above to agree, or continue without texts below.</p>}
             <button type="button" disabled={submit.isPending} onClick={() => submit.mutate(false)} className="flex min-h-11 w-full items-center justify-center rounded-lg px-3 text-sm font-medium text-ink-soft underline underline-offset-2 hover:text-ink disabled:opacity-50">
               {submit.isPending && submit.variables === false ? 'Finishing…' : 'Continue without text messages'}
             </button>

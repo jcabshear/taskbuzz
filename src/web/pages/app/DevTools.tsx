@@ -23,13 +23,14 @@ function Phone({ phone, name, org, items }: { phone: string; name: string; org: 
   const qc = useQueryClient();
   const toast = useToast();
   const [text, setText] = useState('');
+  const [auto, setAuto] = useState<string | null>(null); // what the contractor's phone would receive back for STOP / START / HELP
   const reply = useMutation({
     mutationFn: (body: string) => api.post('/dev/sms/inbound', { from: phone, body }),
-    onSuccess: (_d, body) => { setText(''); toast(`Simulated reply “${body}”`); qc.invalidateQueries({ queryKey: ['dev-sms'] }); },
+    onSuccess: (d: any, body) => { setText(''); setAuto(d?.reply ?? null); toast(`Simulated reply “${body}”`); qc.invalidateQueries({ queryKey: ['dev-sms'] }); },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
   return (
-    <section aria-label={`Phone of ${name}`} className="flex h-[540px] flex-col overflow-hidden rounded-[28px] border-[6px] border-ink bg-surface shadow-md">
+    <section aria-label={`Phone of ${name || 'contractor'}`} className="flex h-[540px] flex-col overflow-hidden rounded-[28px] border-[6px] border-ink bg-surface shadow-md">
       <header className="border-b border-line-soft bg-canvas px-4 py-2.5 text-center"><div className="truncate text-sm font-semibold">{name || 'Unknown contractor'}</div><div className="truncate text-[11px] text-muted">{formatPhone(phone)} · {org}</div></header>
       <div className="scroll-thin flex flex-1 flex-col-reverse gap-2.5 overflow-y-auto px-3 py-3">
         {items.map((m) => {
@@ -53,6 +54,7 @@ function Phone({ phone, name, org, items }: { phone: string; name: string; org: 
         })}
       </div>
       <footer className="border-t border-line-soft bg-canvas p-2.5">
+        {auto && <p role="status" className="mb-2 rounded-xl rounded-bl-sm bg-line-soft px-3 py-2 text-[12px] leading-snug text-ink"><span className="block text-[10px] font-semibold uppercase tracking-wide text-muted">Automatic reply</span>{auto}</p>}
         <div className="mb-2 flex gap-1.5">{['STOP', 'HELP', 'START'].map((w) => <button key={w} disabled={reply.isPending} onClick={() => reply.mutate(w)} className="flex-1 rounded-full border border-line bg-surface py-1 text-[11px] font-semibold text-ink-soft hover:border-faint disabled:opacity-50">{w}</button>)}</div>
         <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) reply.mutate(text.trim()); }}>
           <Input aria-label={`Reply as ${name}`} placeholder="Reply as contractor" value={text} onChange={(e) => setText(e.target.value)} className="h-9 rounded-full" />

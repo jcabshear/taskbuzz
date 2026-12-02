@@ -91,6 +91,8 @@ test('business dispatches a job and a contractor accepts it from a text link', a
   await page.getByRole('button', { name: 'Mark in progress' }).click();
   await expect(page.getByText('In progress').first()).toBeVisible();
   await page.getByRole('button', { name: 'Mark completed' }).click();
+  // The job is scheduled in the future, so completing it asks first.
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark completed' }).click();
   await expect(page.getByText('Completed').first()).toBeVisible();
 
   // Everything is on the record.
@@ -125,4 +127,35 @@ test('signed-out visitors are sent to sign in, and an invalid job link shows a f
   await page.waitForURL(/\/login\?next=/);
   await page.goto('/j/not-a-real-token-000000');
   await expect(page.getByText('This link isn’t valid')).toBeVisible();
+});
+
+test('typing fast after starting a job never creates duplicates or sends the wrong title', async ({ page }) => {
+  await signUp(page);
+  await addConsentingContractor(page, 'Ana', 'Ruiz');
+  await page.goto('/app/jobs/new');
+  const title = page.getByLabel('Job title');
+  await title.pressSequentially('Gutter cle', { delay: 90 });          // autosave fires mid-typing
+  await page.waitForTimeout(900);
+  await title.pressSequentially('aning at 12 Oak St', { delay: 20 });
+  await page.getByRole('radio', { name: 'Everyone' }).click();
+  await page.getByRole('button', { name: 'Send to 1 contractor' }).click();
+  await page.waitForURL(/\/app\/jobs\/job_/);
+  const all = await api(page, 'GET', '/jobs?status=');
+  const drafts = await api(page, 'GET', '/jobs?status=draft');
+  expect(drafts.total).toBe(0);
+  expect(all.items.map((j: any) => j.title)).toEqual(['Gutter cleaning at 12 Oak St']);
+  const links = await smsLinks(page);
+  expect(links[0]!.body).toContain('Gutter cleaning at 12 Oak St');
+});
+
+test('leaving the composer right after typing keeps the draft and it is easy to find', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/app/jobs/new');
+  await page.getByLabel('Job title').fill('Half-finished job');
+  await page.getByRole('link', { name: 'Contractors' }).first().click();   // leave within the autosave delay
+  await expect(page.getByRole('heading', { name: 'Contractors', level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: 'Jobs' }).first().click();
+  await expect(page.getByText(/You have 1 unsent draft/)).toBeVisible();
+  await page.getByRole('button', { name: 'View drafts' }).click();
+  await expect(page.getByText('Half-finished job')).toBeVisible();
 });

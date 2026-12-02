@@ -64,7 +64,13 @@ test('a contractor who declines texts is registered but can never be texted', as
   await c.getByLabel('First name').fill('Sam');
   await c.getByLabel('Last name').fill('Skip');
   await c.getByLabel('Mobile number').fill(randomPhone());
-  for (let i = 0; i < 3; i++) await c.getByRole('button', { name: 'Continue' }).click();
+  await c.getByRole('button', { name: 'Continue' }).click();
+  // A work type is required: without one they would never be matched to a job.
+  await c.getByRole('button', { name: 'Continue' }).click();
+  await expect(c.getByText('Pick at least one kind of work')).toBeVisible();
+  await c.getByRole('group', { name: 'Service categories' }).getByRole('button', { name: 'Plumbing' }).click();
+  await c.getByRole('button', { name: 'Continue' }).click();
+  await c.getByRole('button', { name: 'Continue' }).click();
   await c.getByRole('button', { name: 'Continue without text messages' }).click();
   // some builds confirm this choice in a dialog
   const confirm = c.getByRole('dialog').getByRole('button').last();

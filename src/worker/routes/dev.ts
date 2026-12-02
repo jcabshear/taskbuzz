@@ -22,7 +22,7 @@ dev.use('*', async (c, next) => {
 dev.get('/sms', requireUser, async (c) => {
   if (c.env.SMS_PROVIDER !== 'mock') throw new HttpError(404, 'not_found', 'Not found');
   const rows = await c.env.DB.prepare(
-    `SELECT m.id, m.direction, m.kind, m.body, m.status, m.status_detail, m.to_phone, m.from_phone, m.recipient_id, m.created_at, m.send_after, trim(c.first_name || ' ' || c.last_name) AS contractor_name, o.name AS org_name,
+    `SELECT m.id, m.direction, m.kind, m.body, m.status, m.status_detail, m.to_phone, m.from_phone, m.recipient_id, m.created_at, m.send_after, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS contractor_name, o.name AS org_name,
             (SELECT token_version FROM job_recipients WHERE id = m.recipient_id) AS token_version
      FROM messages m JOIN organizations o ON o.id = m.org_id LEFT JOIN contractors c ON c.id = m.contractor_id
      WHERE m.org_id IN (SELECT org_id FROM memberships WHERE user_id = ?) ORDER BY m.created_at DESC LIMIT 150`).bind(c.get('user').id)
@@ -43,7 +43,7 @@ dev.post('/sms/inbound', requireUser, async (c) => {
   if (!from) throw new HttpError(400, 'bad_request', 'Invalid phone number');
   const owns = await c.env.DB.prepare('SELECT 1 FROM contractors WHERE phone = ? AND org_id IN (SELECT org_id FROM memberships WHERE user_id = ?)').bind(from, c.get('user').id).first();
   if (!owns) throw new HttpError(403, 'forbidden', 'That number is not one of your contractors.');
-  const res = await handleInbound(c.env, c.executionCtx, { from, to: '+15005550006', body: b.body, sid: 'SMmockin' + crypto.randomUUID().replace(/-/g, '') });
+  const res = await handleInbound({ ...c.env, TWILIO_HANDLES_OPT_OUT: 'false' }, c.executionCtx, { from, to: '+15005550006', body: b.body, sid: 'SMmockin' + crypto.randomUUID().replace(/-/g, '') });
   return c.json(res);
 });
 

@@ -1,9 +1,22 @@
 import { ChevronDown, Loader2, X, type LucideIcon } from 'lucide-react';
-import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+/** Arrow-key navigation between sibling controls (WAI-ARIA tabs / radiogroup / menu patterns). */
+function arrowNav(e: ReactKeyboardEvent<HTMLElement>, selector: string, opts: { activate?: boolean; vertical?: boolean } = {}) {
+  const keys = opts.vertical ? ['ArrowDown', 'ArrowUp'] : ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'];
+  if (![...keys, 'Home', 'End'].includes(e.key)) return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.hasAttribute('disabled'));
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+  e.preventDefault();
+  items[next]!.focus();
+  if (opts.activate) items[next]!.click();
+}
 
 // ───────── Button ─────────
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dark';
@@ -64,9 +77,9 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 /** Segmented control for 2–5 mutually exclusive options. */
 export function Segmented<T extends string>({ value, onChange, options, label, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string; className?: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-md border border-line bg-line-soft p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} onKeyDown={(e) => arrowNav(e, '[role=radio]', { activate: true })} className={cx('inline-flex rounded-md border border-line bg-line-soft p-0.5', className)}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} tabIndex={value === o.value ? 0 : -1} onClick={() => onChange(o.value)}
           className={cx('rounded-[5px] px-3 py-1.5 text-[13px] font-medium transition-colors', value === o.value ? 'bg-surface text-ink shadow-xs' : 'text-muted hover:text-ink')}>{o.label}</button>
       ))}
     </div>
@@ -100,7 +113,7 @@ const JOB_TONE: Record<string, Tone> = { draft: 'neutral', open: 'honey', partia
 const JOB_LABEL: Record<string, string> = { draft: 'Draft', open: 'Open', partially_filled: 'Partially filled', assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', canceled: 'Canceled', expired: 'Expired' };
 export const JobStatusBadge = ({ status }: { status: string }) => <Badge tone={JOB_TONE[status] ?? 'neutral'} dot>{JOB_LABEL[status] ?? status}</Badge>;
 const RESP_TONE: Record<string, Tone> = { pending: 'neutral', accepted: 'green', declined: 'red', interested: 'blue', quote_submitted: 'blue', backup: 'amber', withdrawn: 'red' };
-const RESP_LABEL: Record<string, string> = { pending: 'No response', accepted: 'Accepted', declined: 'Declined', interested: 'Interested', quote_submitted: 'Quote sent', backup: 'Backup', withdrawn: 'Withdrew' };
+export const RESP_LABEL: Record<string, string> = { pending: 'No response', accepted: 'Accepted', declined: 'Declined', interested: 'Interested', quote_submitted: 'Quote sent', backup: 'Backup', withdrawn: 'Withdrew' };
 export const ResponseBadge = ({ status }: { status: string }) => <Badge tone={RESP_TONE[status] ?? 'neutral'}>{RESP_LABEL[status] ?? status}</Badge>;
 const SMS_TONE: Record<string, Tone> = { queued: 'neutral', sending: 'neutral', ambiguous: 'amber', sent: 'blue', delivered: 'green', undelivered: 'red', failed: 'red', skipped: 'amber', canceled: 'neutral', received: 'blue' };
 const SMS_LABEL: Record<string, string> = { queued: 'Queued', sending: 'Sending', ambiguous: 'Verifying', sent: 'Sent', delivered: 'Delivered', undelivered: 'Undelivered', failed: 'Failed', skipped: 'Not sent', canceled: 'Canceled', received: 'Received' };
@@ -160,9 +173,9 @@ export function Stat({ label, value, hint, to }: { label: string; value: ReactNo
 }
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: ReactNode; count?: number }[] }) {
   return (
-    <div role="tablist" className="scroll-thin -mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">
-      {tabs.map((t) => (
-        <button key={t.value} role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)}
+    <div role="tablist" onKeyDown={(e) => arrowNav(e, '[role=tab]', { activate: true })} className="scroll-thin -mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">
+      {tabs.map((t, i) => (
+        <button key={t.value} role="tab" aria-selected={value === t.value} tabIndex={value === t.value || (i === 0 && !tabs.some((x) => x.value === value)) ? 0 : -1} onClick={() => onChange(t.value)}
           className={cx('-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors', value === t.value ? 'border-honey-400 text-ink' : 'border-transparent text-muted hover:text-ink')}>
           {t.label}{t.count != null && <span className="tabular rounded-full bg-line-soft px-1.5 text-xs text-muted">{t.count}</span>}
         </button>
@@ -218,14 +231,16 @@ export function Menu({ trigger, children, align = 'right', className, up }: { tr
   useEffect(() => {
     if (!open) return;
     const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    // Escape closes and hands focus back to the button that opened the menu.
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector<HTMLElement>('[aria-haspopup]')?.focus(); } };
     document.addEventListener('mousedown', off); document.addEventListener('keydown', esc);
+    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus());
     return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
   }, [open]);
   return (
     <div ref={ref} className={cx('relative', className ?? 'inline-block')}>
       {trigger({ onClick: () => setOpen((o) => !o), 'aria-expanded': open, 'aria-haspopup': 'menu' })}
-      {open && <div role="menu" className={cx('absolute z-40 min-w-48 animate-rise rounded-lg border border-line bg-surface p-1 shadow-md', up ? 'bottom-full mb-1.5' : 'mt-1.5', align === 'right' ? 'right-0' : 'left-0')}>{children(() => setOpen(false))}</div>}
+      {open && <div role="menu" onKeyDown={(e) => { arrowNav(e, '[role=menuitem]', { vertical: true }); if (e.key === 'Tab') setOpen(false); }} className={cx('absolute z-40 min-w-48 animate-rise rounded-lg border border-line bg-surface p-1 shadow-md', up ? 'bottom-full mb-1.5' : 'mt-1.5', align === 'right' ? 'right-0' : 'left-0')}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }

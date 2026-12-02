@@ -38,8 +38,13 @@ pub.get('/job/:token', async (c) => {
   if (!r.first_viewed_at) c.executionCtx.waitUntil(c.env.DB.prepare('UPDATE job_recipients SET first_viewed_at = ? WHERE id = ? AND first_viewed_at IS NULL').bind(Date.now(), r.id).run());
   const mine = state === 'accepted' || state === 'needs_reconfirmation' || state === 'completed';
   const atts = await c.env.DB.prepare(`SELECT id, filename, content_type, size FROM attachments WHERE job_id = ? AND (visibility = 'recipients' ${mine ? "OR visibility = 'assigned'" : ''}) ORDER BY created_at`).bind(job.id).all();
+  let changes: unknown[] = [];
+  if (state === 'needs_reconfirmation') {
+    const log = await c.env.DB.prepare(`SELECT data FROM activity_logs WHERE job_id = ? AND action = 'job.details_changed' ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(job.id).first<{ data: string | null }>();
+    try { changes = (JSON.parse(log?.data ?? '{}').diff ?? []).filter((d: { label: string }) => mine || d.label !== 'Address'); } catch { /* none */ }
+  }
   return c.json({
-    state, actions, org: brand(org),
+    state, actions, org: brand(org), changes,
     contractor: { first_name: r.c_first_name },
     my_response: { status: r.response_status, quote_amount_cents: r.quote_amount_cents, quote_note: r.quote_note },
     job: {

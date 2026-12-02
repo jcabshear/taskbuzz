@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Building2, Check, ChevronsUpDown, FlaskConical, FolderTree, LayoutDashboard, LogOut, Menu as MenuIcon, MessageSquare, Plus, Settings as SettingsIcon, ShieldCheck, Smartphone, Users, Briefcase, MailWarning, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { ROLE_LABELS } from '../../../shared/constants';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Avatar, BeeLoader, BeeMark, Button, cx, Logo, Menu, MenuItem, Modal, useToast } from '../../ui';
@@ -19,11 +20,11 @@ const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
 function OrgSwitcher() {
   const { me } = useAuth();
   const qc = useQueryClient();
-  const nav = useNavigate();
   const toast = useToast();
   const sw = useMutation({
     mutationFn: (org_id: string) => api.post('/auth/switch-org', { org_id }),
-    onSuccess: async () => { qc.clear(); await qc.invalidateQueries(); nav('/app'); },
+    // A full reload guarantees no screen keeps showing the previous organization's data.
+    onSuccess: () => { qc.clear(); window.location.assign('/app'); },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
   if (!me?.org) return null;
@@ -31,7 +32,7 @@ function OrgSwitcher() {
     <Menu align="left" className="block" trigger={(p) => (
       <button {...p} className="flex w-full min-w-0 items-center gap-2.5 rounded-md border border-line bg-surface px-2.5 py-2 text-left shadow-xs transition-colors hover:border-faint">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md text-xs font-semibold" style={{ background: me.org!.accent_color, color: '#18181B' }}>{me.org!.name[0]?.toUpperCase()}</span>
-        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold leading-tight">{me.org!.name}</span><span className="block text-[11px] capitalize leading-tight text-muted">{me.role}</span></span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold leading-tight">{me.org!.name}</span><span className="block text-[11px] leading-tight text-muted">{me.role ? ROLE_LABELS[me.role] : ''}</span></span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-faint" aria-hidden />
       </button>
     )}>
@@ -96,6 +97,13 @@ export default function AppShell() {
   const loc = useLocation();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [loc.pathname]);
+  // Every screen gets its own document title (job detail refines it with the job's name).
+  useEffect(() => {
+    const p = loc.pathname;
+    const t = p === '/app' ? 'Dashboard' : p === '/app/jobs/new' ? 'Create job' : /\/jobs\/[^/]+\/edit/.test(p) ? 'Edit job' : p.startsWith('/app/jobs') ? 'Jobs' : p.startsWith('/app/contractors') ? 'Contractors'
+      : p.startsWith('/app/categories') ? 'Categories' : p.startsWith('/app/messages') ? 'Messages' : p.startsWith('/app/analytics') ? 'Analytics' : p.startsWith('/app/settings') ? 'Settings' : p.startsWith('/app/dev/mailbox') ? 'Dev mailbox' : p.startsWith('/app/dev') ? 'Phone simulator' : 'TaskBuzz';
+    document.title = `${t} · ${me?.org?.name ?? 'TaskBuzz'}`;
+  }, [loc.pathname, me?.org?.name]);
   // The organisation's accent colour themes selected states; the TaskBuzz honey stays on primary actions.
   const accent = me?.org?.accent_color ?? '#F5B82E';
 

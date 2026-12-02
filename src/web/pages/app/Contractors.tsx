@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, CopyCheck, Download, FileUp, Link2, MoreHorizontal, Plus, Search, Tags, UserCheck, UserMinus, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, CopyCheck, Download, FileUp, Link2, MoreHorizontal, Plus, Search, Tags, UserCheck, UserMinus, Users, X, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, errorMessage, qs } from '../../lib/api';
@@ -52,6 +52,17 @@ export default function Contractors() {
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const [modal, setModal] = useState<null | 'add' | 'import' | 'links' | 'dups' | 'add_categories' | 'remove_categories' | 'archive'>(null);
+  // Onboarding links can be emailed in bulk (never texted: these contractors have not agreed to texts yet).
+  const bulkInvite = useMutation({
+    mutationFn: async () => {
+      const rows = (list.data?.items ?? []).filter((r: any) => sel.has(r.id));
+      const targets = rows.filter((r: any) => r.email && r.sms_consent !== 'granted');
+      let sent = 0;
+      for (const r of targets) { try { await api.post(`/contractors/${r.id}/invite`, { send_email: true }); sent++; } catch { /* counted as not sent */ } }
+      return { sent, skipped: rows.length - sent };
+    },
+    onSuccess: (r) => { toast(`${r.sent} onboarding email${r.sent === 1 ? '' : 's'} sent${r.skipped ? ` · ${r.skipped} skipped (no email address, or already consented)` : ''}`); qc.invalidateQueries({ queryKey: ['contractors'] }); },
+  });
   const bulk = useMutation({
     mutationFn: (action: string) => api.post('/contractors/bulk', { ids: [...sel], action }),
     onSuccess: (_d, action) => {
@@ -108,6 +119,7 @@ export default function Contractors() {
                   <Button size="sm" icon={Tags} onClick={() => setModal('add_categories')}>Assign categories</Button>
                   <Menu align="left" trigger={(p) => <Button {...p} size="sm" icon={MoreHorizontal}>More</Button>}>
                     {(close) => <>
+                      <MenuItem icon={Mail} onClick={() => { close(); bulkInvite.mutate(); }}>Email onboarding links</MenuItem>
                       <MenuItem icon={Tags} onClick={() => { close(); setModal('remove_categories'); }}>Remove categories</MenuItem>
                       <MenuItem icon={UserCheck} onClick={() => { close(); bulk.mutate('set_available'); }}>Mark available</MenuItem>
                       <MenuItem icon={UserMinus} onClick={() => { close(); bulk.mutate('set_unavailable'); }}>Mark unavailable</MenuItem>

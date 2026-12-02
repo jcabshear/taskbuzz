@@ -31,7 +31,7 @@ messages.get('/', async (c) => {
   const [rows, total] = await Promise.all([
     c.env.DB.prepare(
       `SELECT m.id, m.direction, m.kind, m.body, m.status, m.status_detail, m.error_code, m.segments, m.created_at, m.sent_at, m.delivered_at, m.contractor_id, m.job_id,
-              (SELECT trim(first_name || ' ' || last_name) FROM contractors WHERE id = m.contractor_id) AS contractor_name, (SELECT title FROM jobs WHERE id = m.job_id) AS job_title
+              (SELECT COALESCE(NULLIF(trim(first_name || ' ' || last_name), ''), company) FROM contractors WHERE id = m.contractor_id) AS contractor_name, (SELECT title FROM jobs WHERE id = m.job_id) AS job_title
        ${sql} ORDER BY m.created_at DESC LIMIT ${size} OFFSET ${offset}`).bind(...binds).all<{ body: string }>(),
     c.env.DB.prepare(`SELECT COUNT(*) AS n ${sql}`).bind(...binds).first<{ n: number }>(),
   ]);
@@ -42,7 +42,7 @@ messages.get('/', async (c) => {
 messages.get('/conversations', async (c) => {
   const o = c.get('org');
   const rows = await c.env.DB.prepare(
-    `SELECT c.id AS contractor_id, trim(c.first_name || ' ' || c.last_name) AS name, c.company, c.sms_consent, m.body, m.direction, m.kind, m.status, m.created_at,
+    `SELECT c.id AS contractor_id, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, c.company, c.sms_consent, m.body, m.direction, m.kind, m.status, m.created_at,
             (SELECT COUNT(*) FROM messages x WHERE x.contractor_id = c.id AND x.direction = 'inbound' AND x.kind = 'inbound'
                AND x.created_at > COALESCE((SELECT MAX(y.created_at) FROM messages y WHERE y.contractor_id = c.id AND y.direction = 'outbound'), 0)) AS unanswered
      FROM contractors c JOIN messages m ON m.id = (SELECT id FROM messages WHERE contractor_id = c.id AND org_id = ?1 ORDER BY created_at DESC LIMIT 1)
@@ -53,7 +53,7 @@ messages.get('/conversations', async (c) => {
 messages.get('/thread/:contractorId', async (c) => {
   const o = c.get('org'), id = c.req.param('contractorId');
   const contractor = await c.env.DB.prepare(
-    `SELECT c.id, trim(c.first_name || ' ' || c.last_name) AS name, c.company, c.phone, c.sms_consent, c.archived_at,
+    `SELECT c.id, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, c.company, c.phone, c.sms_consent, c.archived_at,
             (SELECT 1 FROM sms_suppressions s WHERE s.phone = c.phone AND s.sender_key = ?3) AS suppressed FROM contractors c WHERE c.id = ?1 AND c.org_id = ?2`).bind(id, o.id, senderKey(o)).first<Record<string, unknown>>();
   if (!contractor) throw notFound('Contractor not found');
   const rows = await c.env.DB.prepare(

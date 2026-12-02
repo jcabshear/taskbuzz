@@ -106,7 +106,7 @@ export function localMinutes(ms: number, tz: string): number {
 export function formatWhen(job: { schedule_type: string; scheduled_date: string | null; scheduled_time: string | null; scheduled_end_date: string | null }, short = false): string {
   const fmtDate = (d: string) => {
     const [y, m, day] = d.split('-').map(Number) as [number, number, number];
-    return new Date(Date.UTC(y, m - 1, day, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: short ? 'short' : 'long', month: short ? 'short' : 'long', day: 'numeric' });
+    return new Date(Date.UTC(y, m - 1, day, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: short ? 'short' : 'long', month: short ? 'short' : 'long', day: 'numeric', year: y === new Date().getUTCFullYear() ? undefined : 'numeric' });
   };
   const fmtTime = (t: string) => {
     const [h, m] = t.split(':').map(Number) as [number, number];

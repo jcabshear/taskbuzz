@@ -146,6 +146,8 @@ const HEADER_ALIASES: Record<string, string> = {
   category: 'categories', categories: 'categories', 'service categories': 'categories', services: 'categories', trade: 'categories', specialties: 'specialties', specialty: 'specialties',
   'service areas': 'service_areas', 'service area': 'service_areas', areas: 'service_areas', area: 'service_areas', city: 'service_areas', notes: 'notes', note: 'notes',
   license: 'license_info', 'license number': 'license_info', insurance: 'insurance_status', insured: 'insurance_status',
+  zip: 'service_areas', 'zip code': 'service_areas', 'postal code': 'service_areas', zips: 'service_areas', county: 'service_areas', state: 'service_areas',
+  'insurance expiry': 'insurance_expires_on', 'insurance expires': 'insurance_expires_on', 'insurance expiration': 'insurance_expires_on', 'policy expiry': 'insurance_expires_on',
 };
 
 /** CSV import. `dry_run` returns exactly what would happen. Imported contractors never receive SMS consent. */
@@ -162,6 +164,9 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     c.env.DB.prepare('SELECT id, name FROM categories WHERE org_id = ? AND archived_at IS NULL').bind(o.id).all<{ id: string; name: string }>(),
   ]);
   const phones = new Set(existing.results.map((r) => r.phone));
+  const inFile = new Set<string>();
+  const ignored = rows[0]!.map((h, i) => (header[i] ? null : h.trim())).filter(Boolean) as string[];
+  const isoDate = (v: string | undefined): string | null => { if (!v) return null; const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v.trim()) ; if (m) return `${m[1]}-${m[2]!.padStart(2, '0')}-${m[3]!.padStart(2, '0')}`; const u = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v.trim()); return u ? `${u[3]}-${u[1]!.padStart(2, '0')}-${u[2]!.padStart(2, '0')}` : null; };
   const catByName = new Map(cats.results.map((k) => [k.name.toLowerCase(), k.id]));
   const report: { row: number; status: 'create' | 'skip'; reason?: string; name: string }[] = [];
   const stmts: D1PreparedStatement[] = [];
@@ -176,14 +181,16 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     if (!name) return void report.push({ row: rowNo, status: 'skip', reason: 'No name or company', name: '' });
     const phone = rec.phone ? normalizePhone(rec.phone) : null;
     if (rec.phone && !phone) return void report.push({ row: rowNo, status: 'skip', reason: `Invalid phone number "${rec.phone}"`, name });
+    if (phone && inFile.has(phone)) return void report.push({ row: rowNo, status: 'skip', reason: 'Same phone number as an earlier row in this file', name });
     if (phone && phones.has(phone)) return void report.push({ row: rowNo, status: 'skip', reason: 'Phone number already in your directory', name });
     if (rec.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rec.email)) return void report.push({ row: rowNo, status: 'skip', reason: `Invalid email "${rec.email}"`, name });
-    if (phone) phones.add(phone);
+    if (phone) { phones.add(phone); inFile.add(phone); }
     report.push({ row: rowNo, status: 'create', name });
     const id = newId('ctr');
-    const ins = /^(y|yes|true|insured)$/i.test(rec.insurance_status ?? '') ? 'insured' : /^(n|no|false)$/i.test(rec.insurance_status ?? '') ? 'not_insured' : 'unknown';
-    stmts.push(c.env.DB.prepare(`INSERT INTO contractors (id, org_id, first_name, last_name, company, phone, email, specialties, service_areas, notes, license_info, insurance_status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(id, o.id, (rec.first_name ?? '').slice(0, 80), (rec.last_name ?? '').slice(0, 80), (rec.company ?? '').slice(0, 120), phone, rec.email?.toLowerCase() ?? null, (rec.specialties ?? '').slice(0, 500), csvList(rec.service_areas).join(', ').slice(0, 500), (rec.notes ?? '').slice(0, 4000), (rec.license_info ?? '').slice(0, 300), ins, t, t));
+    const expires = isoDate(rec.insurance_expires_on);
+    const ins = /^(y|yes|true|insured)$/i.test(rec.insurance_status ?? '') || expires ? 'insured' : /^(n|no|false)$/i.test(rec.insurance_status ?? '') ? 'not_insured' : 'unknown';
+    stmts.push(c.env.DB.prepare(`INSERT INTO contractors (id, org_id, first_name, last_name, company, phone, email, specialties, service_areas, notes, license_info, insurance_status, insurance_expires_on, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id, o.id, (rec.first_name ?? '').slice(0, 80), (rec.last_name ?? '').slice(0, 80), (rec.company ?? '').slice(0, 120), phone, rec.email?.toLowerCase() ?? null, (rec.specialties ?? '').slice(0, 500), csvList(rec.service_areas).join(', ').slice(0, 500), (rec.notes ?? '').slice(0, 4000), (rec.license_info ?? '').slice(0, 300), ins, expires, t, t));
     for (const raw of (rec.categories ?? '').split(/[;,|]/).map((x) => x.trim()).filter(Boolean)) {
       let cid = catByName.get(raw.toLowerCase());
       if (!cid && b.create_categories) {
@@ -200,7 +207,7 @@ contractors.post('/import', requireCap('contractors.write'), async (c) => {
     for (let i = 0; i < stmts.length; i += 90) await c.env.DB.batch(stmts.slice(i, i + 90));
     await audit(c.env, { orgId: o.id, userId: c.get('user').id, action: 'contractors.imported', data: { created } });
   }
-  return c.json({ dry_run: b.dry_run, created, skipped: report.length - created, new_categories: newCats, rows: report.filter((r) => r.status === 'skip').slice(0, 200), columns_recognized: header.filter(Boolean) });
+  return c.json({ dry_run: b.dry_run, created, skipped: report.length - created, new_categories: newCats, rows: report.filter((r) => r.status === 'skip').slice(0, 200), columns_recognized: header.filter(Boolean), columns_ignored: ignored });
 });
 
 contractors.post('/bulk', requireCap('contractors.write'), async (c) => {
@@ -343,7 +350,7 @@ contractors.post('/:id/consent', requireCap('contractors.write'), async (c) => {
 contractors.post('/:id/invite', requireCap('contractors.write'), async (c) => {
   const o = c.get('org'), id = c.req.param('id');
   const cur = await loadContractor(c.env, o, id);
-  const b = await body(c, z.object({ send_email: z.boolean().default(false) }));
+  const b = await body(c, z.object({ send_email: z.boolean().default(false), shared: z.boolean().default(false) }));
   const t = Date.now();
   let link = await c.env.DB.prepare(`SELECT id FROM onboarding_links WHERE org_id = ? AND contractor_id = ? AND kind = 'personal' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`).bind(o.id, id, t).first<{ id: string }>();
   if (!link) {
@@ -352,7 +359,8 @@ contractors.post('/:id/invite', requireCap('contractors.write'), async (c) => {
       .bind(link.id, o.id, await sha256Hex(await deriveToken(c.env, 'onboard', link.id)), id, c.get('user').id, t + 30 * 86400_000, t).run();
   }
   const url = `${c.env.APP_URL}/join/${await deriveToken(c.env, 'onboard', link.id)}`;
-  const stmts = [c.env.DB.prepare(`UPDATE contractors SET onboarding_status = CASE WHEN onboarding_status = 'completed' THEN 'completed' ELSE 'invited' END, invited_at = COALESCE(invited_at, ?), updated_at = ? WHERE id = ?`).bind(t, t, id)];
+  const stmts: D1PreparedStatement[] = [];
+  if (b.send_email || b.shared) stmts.push(c.env.DB.prepare(`UPDATE contractors SET onboarding_status = CASE WHEN onboarding_status = 'completed' THEN 'completed' ELSE 'invited' END, invited_at = COALESCE(invited_at, ?), updated_at = ? WHERE id = ?`).bind(t, t, id));
   const days = orgSettings(o).reminders.onboarding_reminder_days;
   let emailed = false;
   if (b.send_email) {
@@ -362,7 +370,7 @@ contractors.post('/:id/invite', requireCap('contractors.write'), async (c) => {
     if (days > 0) stmts.push(scheduleTaskStmt(c.env, { orgId: o.id, kind: 'onboarding_reminder', contractorId: id, runAt: t + days * 86400_000, dedupeKey: `onbremind:${link.id}`, payload: { url } }));
     stmts.push(activityStmt(c.env, { orgId: o.id, contractorId: id, actorType: 'user', actorId: c.get('user').id, action: 'contractor.invited', summary: 'Onboarding invitation emailed' }));
   }
-  await c.env.DB.batch(stmts);
+  if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ url, emailed });
 });
 

@@ -9,7 +9,7 @@ export async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T): 
   if (!r.success) {
     const first = r.error.issues[0];
     const field = first?.path.join('.') ?? '';
-    throw new HttpError(400, 'validation', first ? `${field ? field.replace(/_/g, ' ') + ': ' : ''}${first.message}` : 'Invalid request', r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    throw new HttpError(400, 'validation', first ? (field ? `${(field[0]!.toUpperCase() + field.slice(1)).replace(/_/g, ' ')} ${first.message}` : first.message) : 'Invalid request', r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   }
   return r.data;
 }
@@ -54,7 +54,7 @@ export function parseCsv(text: string): string[][] {
 /** CSV cell with formula-injection protection for spreadsheet apps. */
 export function csvCell(v: unknown): string {
   let s = v == null ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/^[=+\-@\t\r]/.test(s) && !/^\+\d{8,15}$/.test(s)) s = `'${s}`; // phone numbers in E.164 are safe and must stay machine-readable
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export const toCsv = (rows: unknown[][]) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';

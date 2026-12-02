@@ -218,6 +218,23 @@ describe('invalid invitations', () => {
     expect((await a.client.post(`/api/jobs/${jobId}/cancel`, {})).status).toBe(409);
   });
 
+  it('reopening a canceled job does NOT silently reinstate contractors who were told it was off', async () => {
+    const { a, jobId, tokens, cs } = await setup(3, { mode: 'multiple', positions_needed: 2 });
+    await respondAs(tokens[0]!, 'accept'); await respondAs(tokens[1]!, 'accept');
+    expect(await jobRow(jobId)).toMatchObject({ status: 'assigned', filled_count: 2 });
+    await a.client.post(`/api/jobs/${jobId}/cancel`, { reason: 'Client postponed' });
+    expect(await jobRow(jobId)).toMatchObject({ status: 'canceled', filled_count: 0 });
+    expect((await messagesFor(`job_id = ? AND kind = 'job_canceled'`, jobId)).length).toBe(2);
+    expect((await a.client.post(`/api/jobs/${jobId}/reopen`, {})).status).toBe(200);
+    expect(await jobRow(jobId)).toMatchObject({ status: 'open', filled_count: 0 });
+    expect(await live(jobId)).toEqual([]);
+    expect((await viewAs(tokens[0]!)).data).toMatchObject({ state: 'open', assigned_details: null });
+    // they can be nudged again, and must actively accept again
+    expect((await a.client.post(`/api/jobs/${jobId}/remind`)).data.reminded).toBe(3);
+    expect((await respondAs(tokens[0]!, 'accept')).data.ok).toBe(true);
+    expect((await live(jobId)).map((x) => x.contractor_id)).toEqual([cs[0]!.id]);
+  });
+
   it('an archived contractor or a suspended organization cannot accept', async () => {
     const { a, jobId, tokens, cs } = await setup(2);
     await a.client.post(`/api/contractors/${cs[0]!.id}/archive`, { archived: true });
@@ -318,6 +335,7 @@ describe('managing an assignment through completion', () => {
     const v = await viewAs(tokens[0]!);
     expect(v.data).toMatchObject({ state: 'needs_reconfirmation', actions: ['reconfirm', 'withdraw'] });
     expect(v.data.job.when_text).toContain('2:30 PM');
+    expect(v.data.changes).toEqual([{ label: 'When', from: expect.stringContaining('10 AM'), to: expect.stringContaining('2:30 PM') }]);
     expect((await a.client.get('/api/jobs?status=attention')).data.items.map((j: any) => j.id)).toContain(jobId);
     expect((await respondAs(tokens[0]!, 'reconfirm')).data.ok).toBe(true);
     expect((await one('SELECT status, confirmed_version FROM job_assignments WHERE job_id = ?', jobId))).toEqual({ status: 'confirmed', confirmed_version: 2 });

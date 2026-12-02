@@ -20,7 +20,7 @@ insights.get('/dashboard', async (c) => {
   const jobCols = `j.id, j.title, j.status, j.city, j.schedule_type, j.scheduled_date, j.scheduled_time, j.scheduled_end_date, j.scheduled_at, j.positions_needed, j.filled_count, j.published_at, j.updated_at,
     (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.wave > 0) AS recipient_count,
     (SELECT COUNT(*) FROM job_recipients r WHERE r.job_id = j.id AND r.response_status <> 'pending') AS response_count,
-    (SELECT group_concat(trim(c.first_name || ' ' || c.last_name), ', ') FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned_names`;
+    (SELECT group_concat(COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company), ', ') FROM job_assignments a JOIN contractors c ON c.id = a.contractor_id WHERE a.job_id = j.id AND a.status <> 'canceled') AS assigned_names`;
   const [m, upcoming, needs, accepted, activity, comms, templates] = await Promise.all([
     c.env.DB.prepare(
       `SELECT
@@ -33,8 +33,8 @@ insights.get('/dashboard', async (c) => {
         (SELECT COUNT(*) FROM contractors WHERE org_id = ?1 AND archived_at IS NULL AND is_active = 1 AND sms_consent = 'granted') AS active_contractors,
         (SELECT COUNT(*) FROM contractors WHERE org_id = ?1 AND archived_at IS NULL) AS total_contractors,
         (SELECT AVG(filled_at - published_at) FROM jobs WHERE org_id = ?1 AND filled_at IS NOT NULL AND published_at >= ?3) AS avg_fill_ms,
-        (SELECT COUNT(*) FROM job_recipients r JOIN jobs j ON j.id = r.job_id WHERE r.org_id = ?1 AND r.wave > 0 AND r.created_at >= ?3 AND j.mode IN ('first_to_accept','multiple','direct') AND r.response_status IN ('accepted','declined')) AS decided_30d,
-        (SELECT COUNT(*) FROM job_recipients r JOIN jobs j ON j.id = r.job_id WHERE r.org_id = ?1 AND r.wave > 0 AND r.created_at >= ?3 AND j.mode IN ('first_to_accept','multiple','direct') AND r.response_status = 'accepted') AS accepted_30d,
+        (SELECT COUNT(*) FROM job_recipients r JOIN jobs j ON j.id = r.job_id WHERE r.org_id = ?1 AND r.wave > 0 AND r.created_at >= ?3 AND r.response_status IN ('accepted','declined')) AS decided_30d,
+        (SELECT COUNT(*) FROM job_recipients r JOIN jobs j ON j.id = r.job_id WHERE r.org_id = ?1 AND r.wave > 0 AND r.created_at >= ?3 AND r.response_status = 'accepted') AS accepted_30d,
         (SELECT COUNT(*) FROM jobs WHERE org_id = ?1) AS total_jobs`).bind(o.id, t, since30).first<Record<string, number | null>>(),
     c.env.DB.prepare(`SELECT ${jobCols} FROM jobs j WHERE j.org_id = ? AND j.archived_at IS NULL AND j.status IN ('assigned','partially_filled','in_progress','open') AND j.scheduled_at >= ? ORDER BY j.scheduled_at LIMIT 6`).bind(o.id, t - 3600_000).all(),
     c.env.DB.prepare(
@@ -46,13 +46,13 @@ insights.get('/dashboard', async (c) => {
               ELSE 'Still unfilled' END AS reason
        FROM jobs j WHERE j.org_id = ? AND j.archived_at IS NULL AND ${attention} ORDER BY j.updated_at DESC LIMIT 6`).bind(o.id).all(),
     c.env.DB.prepare(
-      `SELECT a.created_at, j.id AS job_id, j.title, trim(c.first_name || ' ' || c.last_name) AS contractor_name, c.id AS contractor_id
+      `SELECT a.created_at, j.id AS job_id, j.title, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS contractor_name, c.id AS contractor_id
        FROM job_assignments a JOIN jobs j ON j.id = a.job_id JOIN contractors c ON c.id = a.contractor_id WHERE a.org_id = ? AND a.status <> 'canceled' ORDER BY a.created_at DESC LIMIT 6`).bind(o.id).all(),
     c.env.DB.prepare(
-      `SELECT a.action, a.summary, a.created_at, a.job_id, a.contractor_id, (SELECT title FROM jobs WHERE id = a.job_id) AS job_title, (SELECT trim(first_name || ' ' || last_name) FROM contractors WHERE id = a.contractor_id) AS contractor_name
+      `SELECT a.action, a.summary, a.created_at, a.job_id, a.contractor_id, (SELECT title FROM jobs WHERE id = a.job_id) AS job_title, (SELECT COALESCE(NULLIF(trim(first_name || ' ' || last_name), ''), company) FROM contractors WHERE id = a.contractor_id) AS contractor_name
        FROM activity_logs a WHERE a.org_id = ? AND a.actor_type = 'contractor' ORDER BY a.created_at DESC LIMIT 8`).bind(o.id).all(),
     c.env.DB.prepare(
-      `SELECT m.id, m.direction, m.kind, m.body, m.status, m.created_at, m.contractor_id, m.job_id, (SELECT trim(first_name || ' ' || last_name) FROM contractors WHERE id = m.contractor_id) AS contractor_name
+      `SELECT m.id, m.direction, m.kind, m.body, m.status, m.created_at, m.contractor_id, m.job_id, (SELECT COALESCE(NULLIF(trim(first_name || ' ' || last_name), ''), company) FROM contractors WHERE id = m.contractor_id) AS contractor_name
        FROM messages m WHERE m.org_id = ? AND (m.direction = 'inbound' OR m.status IN ('failed','undelivered') OR m.kind = 'direct') ORDER BY m.created_at DESC LIMIT 6`).bind(o.id).all<{ body: string }>(),
     c.env.DB.prepare('SELECT id, name, use_count FROM job_templates WHERE org_id = ? AND archived_at IS NULL ORDER BY use_count DESC, last_used_at DESC LIMIT 5').bind(o.id).all(),
   ]);
@@ -84,7 +84,7 @@ insights.get('/analytics', async (c) => {
   const rf = contractor ? `AND r.contractor_id = ${add(contractor)}` : '';
   const all = (sql: string) => c.env.DB.prepare(sql).bind(...binds).all<Record<string, number | string | null>>();
 
-  const [jobsAgg, created, byCategory, byMember, contractors, msgs, daily] = await Promise.all([
+  const [jobsAgg, created, byCategory, byMember, contractors, msgs, msgsByMember, daily] = await Promise.all([
     c.env.DB.prepare(
       `SELECT COUNT(*) AS published,
         SUM(CASE WHEN j.filled_at IS NOT NULL OR j.status IN ('assigned','in_progress','completed') THEN 1 ELSE 0 END) AS filled,
@@ -100,7 +100,7 @@ insights.get('/analytics', async (c) => {
          FROM job_categories jc JOIN categories k ON k.id = jc.category_id JOIN jobs j ON j.id = jc.job_id WHERE j.org_id = ?1 AND j.published_at >= ?2 AND j.published_at < ?3 ${jf.map((f) => `AND ${f}`).join(' ')} GROUP BY k.id ORDER BY jobs DESC LIMIT 20`),
     all(`SELECT u.id, u.name, COUNT(*) AS jobs, SUM(CASE WHEN j.filled_at IS NOT NULL OR j.status IN ('assigned','in_progress','completed') THEN 1 ELSE 0 END) AS filled
          FROM jobs j JOIN users u ON u.id = COALESCE(j.assigned_user_id, j.created_by) WHERE j.org_id = ?1 AND j.published_at >= ?2 AND j.published_at < ?3 ${jf.map((f) => `AND ${f}`).join(' ')} GROUP BY u.id ORDER BY jobs DESC LIMIT 20`),
-    all(`SELECT c.id, trim(c.first_name || ' ' || c.last_name) AS name, c.last_active_at,
+    all(`SELECT c.id, COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.company) AS name, c.last_active_at,
            COUNT(*) AS received,
            SUM(CASE WHEN r.response_status = 'accepted' THEN 1 ELSE 0 END) AS accepted,
            SUM(CASE WHEN r.response_status = 'declined' THEN 1 ELSE 0 END) AS declined,
@@ -122,6 +122,10 @@ insights.get('/analytics', async (c) => {
               SUM(actual_cost_micros) AS actual_cost_micros,
               SUM(CASE WHEN actual_cost_micros IS NOT NULL THEN 1 ELSE 0 END) AS actual_cost_count
        FROM messages WHERE org_id = ?1 AND created_at >= ?2 AND created_at < ?3`).bind(o.id, start, end).first<Record<string, number | null>>(),
+    c.env.DB.prepare(
+      `SELECT COALESCE(u.name, 'Automatic (reminders, confirmations)') AS name, COUNT(*) AS messages, SUM(m.segments) AS segments, SUM(m.est_cost_micros) AS est_cost_micros
+       FROM messages m LEFT JOIN users u ON u.id = m.created_by WHERE m.org_id = ?1 AND m.direction = 'outbound' AND m.provider_sid IS NOT NULL AND m.created_at >= ?2 AND m.created_at < ?3
+       GROUP BY m.created_by ORDER BY segments DESC`).bind(o.id, start, end).all(),
     all(`SELECT date(j.published_at / 1000, 'unixepoch') AS day, COUNT(*) AS published, SUM(CASE WHEN j.filled_at IS NOT NULL OR j.status IN ('assigned','in_progress','completed') THEN 1 ELSE 0 END) AS filled FROM ${J} GROUP BY day ORDER BY day`),
   ]);
   const pub = jobsAgg?.published ?? 0;
@@ -131,7 +135,7 @@ insights.get('/analytics', async (c) => {
     jobs: { created: created?.n ?? 0, ...jobsAgg, fill_rate: rate(jobsAgg?.filled), unfilled_rate: rate((jobsAgg?.expired ?? 0) + (jobsAgg?.still_open ?? 0)), cancellation_rate: rate(jobsAgg?.canceled) },
     by_category: byCategory.results, by_member: byMember.results, by_day: daily.results,
     contractors: contractors.results.map((r) => ({ ...r, response_rate: (r.received as number) ? (r.responded as number) / (r.received as number) : null })),
-    messages: msgs,
+    messages: msgs, messages_by_member: msgsByMember.results,
     definitions: {
       published: 'Jobs sent to contractors in the selected period (drafts are not counted).',
       fill_rate: 'Published jobs that reached their full number of contractors ÷ published jobs.',

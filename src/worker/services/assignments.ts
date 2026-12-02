@@ -1,4 +1,4 @@
-import { formatMoney } from '../../shared/constants';
+import { formatComp, formatDuration, formatMoney } from '../../shared/constants';
 import type { Env, OrgRow } from '../env';
 import { bad, conflict, deriveToken, formatWhen, HttpError, newId, notFound, orgSettings, sha256Hex } from '../lib/util';
 import { activityStmt } from './activity';
@@ -313,6 +313,10 @@ export async function cancelJob(env: Env, ctx: Ctx, org: OrgRow, job: JobRow, us
   ).bind(job.id).all<{ id: string; contractor_id: string; recipient_id: string | null; phone: string | null; sms_consent: string }>();
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare(`UPDATE jobs SET status = 'canceled', canceled_at = ?, cancel_reason = ?, updated_at = ? WHERE id = ? AND org_id = ? AND status NOT IN ('canceled','completed')`).bind(t, reason.slice(0, 300), t, job.id, org.id),
+    // Release everyone (the job is already 'canceled', so the trigger frees the slots without reopening it).
+    // They are told it is off, so a later reopen must not silently put them back on the job.
+    env.DB.prepare(`UPDATE job_assignments SET status = 'canceled', canceled_at = ?, canceled_by = 'staff', cancel_reason = 'Job canceled' WHERE job_id = ? AND status <> 'canceled'`).bind(t, job.id),
+    env.DB.prepare(`UPDATE job_recipients SET response_status = 'pending', responded_at = NULL WHERE job_id = ? AND response_status = 'accepted'`).bind(job.id),
     env.DB.prepare(`UPDATE scheduled_tasks SET status = 'canceled' WHERE job_id = ? AND status = 'pending'`).bind(job.id),
     // Unsent notifications for a canceled job are stopped here as well as by the send-time guard.
     env.DB.prepare(`UPDATE messages SET status = 'canceled', status_detail = 'job_canceled' WHERE job_id = ? AND status = 'queued' AND kind IN ('job_notification','backup_offer','reminder')`).bind(job.id),
@@ -336,9 +340,16 @@ export async function afterJobEdit(env: Env, ctx: Ctx, org: OrgRow, before: JobR
   const scheduleChanged = before.scheduled_at !== after.scheduled_at;
   if (!changed.length) return { reconfirmation_requested: 0, changed };
   const t = Date.now();
+  const diff: { label: string; from: string; to: string }[] = [];
+  const add = (label: string, from: string, to: string) => { if (from !== to) diff.push({ label, from: from || '—', to: to || '—' }); };
+  add('When', formatWhen(before), formatWhen(after));
+  add('Address', [before.address_line, before.city, before.region, before.postal_code].filter(Boolean).join(', '), [after.address_line, after.city, after.region, after.postal_code].filter(Boolean).join(', '));
+  add('Pay', formatComp(before.comp_type, before.comp_amount_cents), formatComp(after.comp_type, after.comp_amount_cents));
+  add('Job', before.title, after.title);
+  add('Duration', formatDuration(before.duration_minutes), formatDuration(after.duration_minutes));
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare('UPDATE jobs SET details_version = details_version + 1 WHERE id = ?').bind(after.id),
-    activityStmt(env, { orgId: org.id, jobId: after.id, actorType: 'user', actorId: userId, action: 'job.details_changed', summary: `Details changed: ${changed.map((c) => c.replace(/_/g, ' ')).join(', ')}`, data: { changed, before: Object.fromEntries(changed.map((f) => [f, before[f]])), after: Object.fromEntries(changed.map((f) => [f, after[f]])) }, at: t }),
+    activityStmt(env, { orgId: org.id, jobId: after.id, actorType: 'user', actorId: userId, action: 'job.details_changed', summary: `Details changed: ${diff.map((d) => `${d.label.toLowerCase()} (${d.from} → ${d.to})`).join('; ') || changed.join(', ')}`, data: { changed, diff, before: Object.fromEntries(changed.map((f) => [f, before[f]])), after: Object.fromEntries(changed.map((f) => [f, after[f]])) }, at: t }),
   ];
   const ids: string[] = [];
   const assigned = ['assigned', 'partially_filled', 'in_progress'].includes(after.status)

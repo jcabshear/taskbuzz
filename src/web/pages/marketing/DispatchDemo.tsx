@@ -15,12 +15,13 @@ const WINNER = 0;
 function usePhase() {
   const [reduced] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [phase, setPhase] = useState(reduced ? 4 : 0);
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
-    if (reduced) return;
+    if (reduced || paused) return;
     const t = setTimeout(() => setPhase((p) => (p + 1) % 5), DURATIONS[phase]);
     return () => clearTimeout(t);
-  }, [phase, reduced]);
-  return { phase, reduced };
+  }, [phase, reduced, paused]);
+  return { phase, reduced, paused, setPaused };
 }
 
 const Row = ({ k, v, on }: { k: string; v: string; on: boolean }) => (
@@ -96,10 +97,12 @@ function ContractorCard({ i, phase }: { i: number; phase: number }) {
 }
 
 export default function DispatchDemo() {
-  const { phase, reduced } = usePhase();
-  const sending = phase === 1 && !reduced;
+  const { phase, reduced, paused, setPaused } = usePhase();
+  const sending = phase === 1 && !reduced && !paused;
   const ys = [50, 150, 250];
   return (
+    <div className="relative">
+    {!reduced && <button type="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused} className="absolute -top-2 right-0 z-10 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-soft shadow-xs hover:text-ink">{paused ? 'Play demo' : 'Pause demo'}</button>}
     <div className="relative" role="img" aria-label="Animated demonstration: Summit Realty creates a House cleaning job, TaskBuzz texts three contractors, Maria Lopez accepts first, and the other contractors see that the job has been filled.">
       <style>{`@keyframes tb-travel{from{stroke-dashoffset:10}to{stroke-dashoffset:-100}}@keyframes tb-press{0%,72%{transform:scale(1)}82%{transform:scale(.96)}100%{transform:scale(1)}}`}</style>
       <div aria-hidden className="grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)_minmax(0,1fr)] md:gap-0">
@@ -140,6 +143,7 @@ export default function DispatchDemo() {
         <p key={phase} className="animate-fade text-center text-sm font-medium text-ink-soft">{CAPTIONS[phase]}</p>
         <div className="flex gap-1.5">{CAPTIONS.map((_, i) => <span key={i} className={cx('h-1 rounded-full transition-all duration-300', i === phase ? 'w-6 bg-honey-400' : 'w-1.5 bg-line')} />)}</div>
       </div>
+    </div>
     </div>
   );
 }

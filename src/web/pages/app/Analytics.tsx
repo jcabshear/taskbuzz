@@ -163,6 +163,13 @@ export default function Analytics() {
                 </div>
                 <Card className="mt-3"><CardHeader title="Published vs filled" /><DailyChart rows={d.by_day} from={d.range.from} to={d.range.to} /></Card>
                 <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-2"><Breakdown title="By category" rows={d.by_category} /><Breakdown title="By team member" rows={d.by_member} /></div>
+                {!!d.messages_by_member?.length && (
+                  <Card pad={false} className="mt-3">
+                    <div className="px-4 pt-4"><CardHeader title="Texts sent, by who sent them" description="Whole organization for this date range. Cost is an estimate, not a bill." /></div>
+                    <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-y border-line-soft text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Sent by</th><th className="px-4 py-2 text-right font-medium">Texts</th><th className="px-4 py-2 text-right font-medium">Segments</th><th className="px-4 py-2 text-right font-medium">Est. cost</th></tr></thead>
+                      <tbody>{d.messages_by_member.map((r: any) => <tr key={r.name} className="border-b border-line-soft last:border-0"><td className="px-4 py-2.5">{r.name}</td><td className="tabular px-4 py-2.5 text-right">{r.messages}</td><td className="tabular px-4 py-2.5 text-right">{r.segments}</td><td className="tabular px-4 py-2.5 text-right">{usd(r.est_cost_micros)}</td></tr>)}</tbody></table></div>
+                  </Card>
+                )}
               </>
             )}
           </section>

@@ -69,8 +69,8 @@ auth.post('/signup', async (c) => {
 
   const userId = newId('usr');
   const t = Date.now();
-  await c.env.DB.prepare('INSERT INTO users (id, email, name, password_hash, is_platform_admin, created_at) VALUES (?,?,?,?,?,?)')
-    .bind(userId, b.email, b.name, await hashPassword(b.password), isAdminEmail(c.env, b.email) ? 1 : 0, t).run();
+  await c.env.DB.prepare('INSERT INTO users (id, email, name, password_hash, is_platform_admin, last_login_at, created_at) VALUES (?,?,?,?,?,?,?)')
+    .bind(userId, b.email, b.name, await hashPassword(b.password), isAdminEmail(c.env, b.email) ? 1 : 0, t, t).run();
   let orgId: string | null = null;
   if (b.invite_token) orgId = await acceptInvite(c.env, b.invite_token, { id: userId, email: b.email });
   if (!orgId) {
